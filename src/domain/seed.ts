@@ -3,8 +3,26 @@ import type { Lead } from "./types";
 export const DEMO_NOW = Date.parse("2026-12-18T09:41:00.000Z");
 const MINUTE = 60 * 1000;
 
-function activeLead(partial: Omit<Lead, "demo" | "sequenceStep"> & { sequenceStep?: number }): Lead {
-  return { ...partial, sequenceStep: partial.sequenceStep ?? 0, demo: true };
+export const DEMO_AGENCY_ID = "demo-agency";
+
+export function clientIdForName(clientName: string): string {
+  const slug = clientName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug.length > 0 ? `client-${slug}` : "client-unknown";
+}
+
+function activeLead(
+  partial: Omit<Lead, "demo" | "sequenceStep" | "agencyId" | "clientId"> & { sequenceStep?: number },
+): Lead {
+  return {
+    ...partial,
+    agencyId: DEMO_AGENCY_ID,
+    clientId: clientIdForName(partial.clientName),
+    sequenceStep: partial.sequenceStep ?? 0,
+    demo: true,
+  };
 }
 
 export function createDemoLeads(now: number = DEMO_NOW): Lead[] {

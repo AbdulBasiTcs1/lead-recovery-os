@@ -14,6 +14,8 @@ import type { Lead } from "../src/domain/types";
 
 const baseLead: Lead = {
   id: "lead-1",
+  agencyId: "demo-agency",
+  clientId: "client-bright-dental",
   clientName: "Bright Dental",
   leadName: "Emma W.",
   enquiry: "Teeth whitening",

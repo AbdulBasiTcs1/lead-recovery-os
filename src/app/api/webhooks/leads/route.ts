@@ -40,6 +40,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     apiKey: request.headers.get("x-api-key"),
     idempotencyKey: request.headers.get("idempotency-key"),
     configuredApiKey: process.env.DEMO_WEBHOOK_API_KEY,
+    agencyId: process.env.LEAD_RECOVERY_AGENCY_ID,
     rateLimiter: webhookRateLimiter,
     rateLimitKey:
       request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||

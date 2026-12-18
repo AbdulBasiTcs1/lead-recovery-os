@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { DEFAULT_SLA_MINUTES } from "../domain/recovery";
+import { clientIdForName, DEMO_AGENCY_ID } from "../domain/seed";
 import type { Lead } from "../domain/types";
 import type { LeadRepository } from "./lead-repository";
 import type { FixedWindowRateLimiter } from "./rate-limit";
@@ -43,6 +44,12 @@ export interface WebhookRequestInput {
   readonly createId?: () => string;
   readonly rateLimiter?: FixedWindowRateLimiter;
   readonly rateLimitKey?: string;
+  /**
+   * Tenant scope resolved by the server from the API key or route
+   * configuration. Never read from the request payload: the strict
+   * schema rejects an agencyId field, so callers cannot spoof a tenant.
+   */
+  readonly agencyId?: string | undefined;
 }
 
 function errorResult(status: number, code: string, message: string, details?: unknown): WebhookResult {
@@ -118,7 +125,8 @@ export async function handleLeadWebhook(
     return errorResult(400, "invalid_idempotency_key", "Idempotency-Key must be 200 characters or fewer.");
   }
 
-  const existing = await repository.findByIdempotencyKey(idempotencyKey);
+  const agencyId = input.agencyId?.trim() || DEMO_AGENCY_ID;
+  const existing = await repository.findByIdempotencyKey(agencyId, idempotencyKey);
   if (existing) {
     return {
       status: 200,
@@ -130,6 +138,8 @@ export async function handleLeadWebhook(
   const payload = parsed.data;
   const lead: Lead = {
     id: input.createId?.() ?? crypto.randomUUID(),
+    agencyId,
+    clientId: clientIdForName(payload.clientName),
     clientName: payload.clientName,
     leadName: payload.leadName,
     enquiry: payload.enquiry,

@@ -35,7 +35,7 @@ describe("lead webhook intake", () => {
         deadlineAt: 1_300_000,
       },
     });
-    await expect(repository.list()).resolves.toHaveLength(1);
+    await expect(repository.list("demo-agency")).resolves.toHaveLength(1);
   });
 
   it("returns the original lead for a duplicate idempotency key", async () => {
@@ -58,7 +58,7 @@ describe("lead webhook intake", () => {
     expect(first.status).toBe(201);
     expect(second.status).toBe(200);
     expect(second.body).toMatchObject({ ok: true, duplicate: true, lead: { id: "first-lead" } });
-    await expect(repository.list()).resolves.toHaveLength(1);
+    await expect(repository.list("demo-agency")).resolves.toHaveLength(1);
   });
 
   it("rejects invalid payloads with structured errors", async () => {
@@ -74,7 +74,7 @@ describe("lead webhook intake", () => {
       ok: false,
       error: { code: "invalid_payload" },
     });
-    await expect(repository.list()).resolves.toHaveLength(0);
+    await expect(repository.list("demo-agency")).resolves.toHaveLength(0);
   });
 
   it("requires the configured API key without exposing it", async () => {

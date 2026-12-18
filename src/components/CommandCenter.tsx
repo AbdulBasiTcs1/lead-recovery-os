@@ -11,7 +11,7 @@ import {
   secondsRemaining,
   transitionLead,
 } from "../domain/recovery";
-import { createDemoLeads, DEMO_NOW, isQueueLead } from "../domain/seed";
+import { clientIdForName, createDemoLeads, DEMO_AGENCY_ID, DEMO_NOW, isQueueLead } from "../domain/seed";
 import type { Lead, LeadStatus } from "../domain/types";
 import { auditTimelineForLead } from "../domain/audit";
 import { ThemeToggle } from "./ThemeToggle";
@@ -204,6 +204,8 @@ export function CommandCenter() {
     const id = `demo-simulated-${newLeadCount + 1}`;
     const lead: Lead = {
       id,
+      agencyId: DEMO_AGENCY_ID,
+      clientId: clientIdForName(template.clientName),
       clientName: template.clientName,
       leadName: template.leadName,
       enquiry: template.enquiry,

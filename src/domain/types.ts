@@ -17,6 +17,10 @@ export type LeadSource =
 
 export interface Lead {
   readonly id: string;
+  /** Tenant scope. Every lead belongs to exactly one agency. */
+  readonly agencyId: string;
+  /** Client location inside the agency. Scoped by agencyId, never global. */
+  readonly clientId: string;
   readonly clientName: string;
   readonly leadName: string;
   readonly enquiry: string;
