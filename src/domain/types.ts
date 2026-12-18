@@ -1,0 +1,47 @@
+export type LeadStatus =
+  | "awaiting_response"
+  | "replied"
+  | "booked"
+  | "lost"
+  | "opted_out";
+
+export type SlaStatus = "on_track" | "at_risk" | "breached" | "stopped";
+
+export type LeadSource =
+  | "website_form"
+  | "missed_call"
+  | "instagram_dm"
+  | "google_ads"
+  | "crm_webhook"
+  | "manual_demo";
+
+export interface Lead {
+  readonly id: string;
+  readonly clientName: string;
+  readonly leadName: string;
+  readonly enquiry: string;
+  readonly source: LeadSource;
+  readonly sourceLabel: string;
+  readonly channelLabel: string;
+  readonly owner: string;
+  readonly escalationTarget: string;
+  readonly status: LeadStatus;
+  readonly receivedAt: number;
+  readonly deadlineAt: number;
+  readonly alertedAt: number | null;
+  readonly escalatedAt: number | null;
+  readonly recoverySentAt: number | null;
+  readonly respondedAt: number | null;
+  readonly bookedAt: number | null;
+  readonly sequenceStep: number;
+  readonly messageDraft: string;
+  readonly demo: boolean;
+}
+
+export interface RecoveryMetrics {
+  readonly atRisk: number;
+  readonly breached: number;
+  readonly recovered: number;
+  readonly booked: number;
+  readonly medianResponseSeconds: number | null;
+}
