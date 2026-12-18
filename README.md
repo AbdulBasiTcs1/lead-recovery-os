@@ -32,7 +32,7 @@ Working now:
 - Idempotent escalation sweep with a notification outbox. Intents stay queued until a real provider confirms sending.
 - Prisma schema and initial Postgres migration with composite tenant foreign keys. Not wired to a live database yet, see `docs/persistence.md`.
 - Draft boundary: templates render only from approved client facts (missing facts fail closed), AI provider drafts and template drafts both require human approval of the exact text before sending, edits reset approval, and opted out or closed leads cannot be drafted. Email dispatch queues approved drafts only; no email provider is connected yet, so nothing claims to be sent.
-- Signed session foundation: HMAC SHA256 session tokens with expiry, tamper detection, HttpOnly cookie helpers and role permission guards. `GET /api/leads` requires a valid session with `leads:read` and returns only the session agency leads. It fails closed with 503 until `SESSION_SECRET` (32+ characters) is configured. `POST /api/auth/login` issues a session after scrypt password verification against operator configured users (`LEAD_RECOVERY_USERS_JSON`, hashes from `npm run hash-password`), with generic credential failures and per address plus email rate limiting. `POST /api/auth/logout` clears the cookie and `GET /api/auth/me` returns the session identity. There is no signup, password reset or identity provider yet.
+- Signed session foundation: HMAC SHA256 session tokens with expiry, tamper detection, HttpOnly cookie helpers and role permission guards. `GET /api/leads` requires a valid session with `leads:read` and returns only the session agency leads. It fails closed with 503 until `SESSION_SECRET` (32+ characters) is configured. `POST /api/auth/login` issues a session after scrypt password verification against operator configured users (`LEAD_RECOVERY_USERS_JSON`, hashes from `npm run hash-password`), with generic credential failures and per address plus email rate limiting. `POST /api/auth/logout` clears the cookie and `GET /api/auth/me` returns the session identity. The `/login` screen signs in against those routes in the locked design, shows the signed in role and agency, and signs out. There is no signup, password reset or identity provider yet.
 - Unit and integration tests for domain rules, workspace summaries, audit timeline, webhook intake, tenant isolation, the escalation sweep, the draft approval boundary, session auth and login.
 - CI for lint, typecheck, tests and production build.
 
@@ -120,16 +120,19 @@ Copy `.env.example` to `.env.local` for local configuration. Never commit real k
 src/
   app/
     page.tsx                         Command center route
+    login/page.tsx                   Sign in screen
     api/webhooks/leads/route.ts      Webhook HTTP boundary
     api/leads/route.ts               Authenticated lead list
     api/auth/login|logout|me        Login, logout and session identity routes
   components/
     CommandCenter.tsx                Interactive demo command center
+    LoginForm.tsx                    Sign in, session check and sign out
     WorkspaceSections.tsx            Clients, rules, templates, proof, integrations, team
     ThemeToggle.tsx                  Light and dark theme toggle
   domain/
     types.ts                         Lead and metric types
     tenancy.ts                       Tenant context, access and permission checks
+    login-form.ts                    Login validation, error copy, session parsing
     recovery.ts                      SLA, escalation, stop and metric rules
     seed.ts                          Clearly labelled demo data
     audit.ts                         Per lead audit timeline

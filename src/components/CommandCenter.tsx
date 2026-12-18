@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { useEffect, useMemo, useState } from "react";
 import {
   approveRecoveryMessage,
@@ -304,7 +306,7 @@ export function CommandCenter() {
             {metrics.breached > 0 ? <span className="notification-dot" aria-hidden="true" /> : null}
           </button>
           <ThemeToggle />
-          <span className="avatar" aria-label="Signed in as Sara Khan">SK</span>
+          <Link className="sign-in-link" href="/login">Sign in</Link>
         </div>
       </header>
 
