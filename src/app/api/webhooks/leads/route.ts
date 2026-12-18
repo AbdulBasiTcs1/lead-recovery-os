@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { leadRepository } from "../../../../server/lead-repository";
 import { handleLeadWebhook } from "../../../../server/webhook-service";
+import { FixedWindowRateLimiter } from "../../../../server/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const MAX_BODY_BYTES = 64 * 1024;
+const webhookRateLimiter = new FixedWindowRateLimiter(60, 60_000);
 
 export async function POST(request: Request): Promise<NextResponse> {
   const contentLength = Number(request.headers.get("content-length") ?? "0");
@@ -31,6 +33,11 @@ export async function POST(request: Request): Promise<NextResponse> {
     apiKey: request.headers.get("x-api-key"),
     idempotencyKey: request.headers.get("idempotency-key"),
     configuredApiKey: process.env.DEMO_WEBHOOK_API_KEY,
+    rateLimiter: webhookRateLimiter,
+    rateLimitKey:
+      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      request.headers.get("x-real-ip") ||
+      "anonymous",
   });
 
   return NextResponse.json(result.body, { status: result.status });

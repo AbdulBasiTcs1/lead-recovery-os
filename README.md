@@ -101,6 +101,7 @@ Responses:
 - `400` with structured validation details for invalid payloads.
 - `401` when an API key is configured and the request key is missing or wrong.
 - `413` when the request body is too large.
+- `429` when the demo webhook rate limit is exceeded.
 
 Copy `.env.example` to `.env.local` for local configuration. Never commit real keys.
 
@@ -121,6 +122,7 @@ src/
   server/
     lead-repository.ts               Repository interface and demo store
     webhook-service.ts               Validation, auth and idempotency logic
+    rate-limit.ts                    Demo webhook rate limiter
 tests/
   recovery.test.ts                   Domain rule tests
   webhook.test.ts                    Webhook integration tests

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { DEFAULT_SLA_MINUTES } from "../domain/recovery";
 import type { Lead } from "../domain/types";
 import type { LeadRepository } from "./lead-repository";
+import type { FixedWindowRateLimiter } from "./rate-limit";
 
 export const leadWebhookSchema = z
   .object({
@@ -40,6 +41,8 @@ export interface WebhookRequestInput {
   readonly configuredApiKey?: string | undefined;
   readonly now?: number;
   readonly createId?: () => string;
+  readonly rateLimiter?: FixedWindowRateLimiter;
+  readonly rateLimitKey?: string;
 }
 
 function errorResult(status: number, code: string, message: string, details?: unknown): WebhookResult {
@@ -90,6 +93,15 @@ export async function handleLeadWebhook(
   if (configuredApiKey) {
     if (!input.apiKey || !keysMatch(input.apiKey, configuredApiKey)) {
       return errorResult(401, "unauthorized", "A valid x-api-key header is required.");
+    }
+  }
+
+  if (input.rateLimiter) {
+    const decision = input.rateLimiter.check(input.rateLimitKey ?? "anonymous", input.now ?? Date.now());
+    if (!decision.allowed) {
+      return errorResult(429, "rate_limited", "Too many webhook requests. Retry later.", {
+        retryAfterSeconds: decision.retryAfterSeconds,
+      });
     }
   }
 
