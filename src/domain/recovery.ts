@@ -78,7 +78,7 @@ export function escalationDecision(
 }
 
 export function approveRecoveryMessage(lead: Lead, now: number): Lead {
-  if (shouldStopSequence(lead)) {
+  if (shouldStopSequence(lead) || lead.messageDraft.trim().length === 0) {
     return lead;
   }
   return {
@@ -95,9 +95,21 @@ export function escalateLead(lead: Lead, now: number): Lead {
   return { ...lead, escalatedAt: now };
 }
 
+const ALLOWED_TRANSITIONS: Readonly<Record<LeadStatus, ReadonlySet<LeadStatus>>> = {
+  awaiting_response: new Set(["replied", "booked", "lost", "opted_out"]),
+  replied: new Set(["booked", "lost", "opted_out"]),
+  booked: new Set(),
+  lost: new Set(),
+  opted_out: new Set(),
+};
+
+export function canTransitionLead(from: LeadStatus, to: LeadStatus): boolean {
+  return ALLOWED_TRANSITIONS[from].has(to);
+}
+
 export function transitionLead(lead: Lead, status: LeadStatus, now: number): Lead {
-  if (status === "awaiting_response") {
-    return { ...lead, status };
+  if (!canTransitionLead(lead.status, status)) {
+    return lead;
   }
   return {
     ...lead,
