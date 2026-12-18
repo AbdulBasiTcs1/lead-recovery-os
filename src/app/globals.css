@@ -300,7 +300,7 @@ html[data-theme="dark"] .theme-icon-moon {
 
 .hero-title {
   margin: 0;
-  font-size: clamp(64px, 6.4vw, 104px);
+  font-size: clamp(64px, 5.6vw, 88px);
   font-weight: 750;
   letter-spacing: -0.058em;
   line-height: 0.96;
@@ -494,7 +494,7 @@ html[data-theme="dark"] .client-initials {
 }
 
 .client-identity h2,
-.inspector h2 {
+.inspector-card h2 {
   margin: 0;
   font-size: 20px;
   font-weight: 650;
@@ -719,6 +719,7 @@ html[data-theme="dark"] .client-initials {
 }
 
 .queue-time .progress-track {
+  display: block;
   width: 76px;
   margin-left: auto;
 }
@@ -793,7 +794,7 @@ html[data-theme="dark"] .client-initials {
 
 .bottom-grid {
   display: grid;
-  grid-template-columns: minmax(420px, 0.95fr) minmax(620px, 1.55fr);
+  grid-template-columns: minmax(460px, 1.05fr) minmax(620px, 1.45fr);
   gap: 52px;
   align-items: stretch;
   margin-top: 42px;
@@ -806,7 +807,7 @@ html[data-theme="dark"] .client-initials {
 }
 
 .metric {
-  padding: 8px 28px;
+  padding: 8px 22px;
   border-left: 1px solid var(--hairline-soft);
 }
 
@@ -825,7 +826,8 @@ html[data-theme="dark"] .client-initials {
 
 .metric-value {
   margin-top: 14px;
-  font-size: 52px;
+  font-size: 44px;
+  white-space: nowrap;
   font-weight: 700;
   letter-spacing: -0.045em;
   line-height: 1;
@@ -905,12 +907,13 @@ html[data-theme="dark"] .client-initials {
   gap: 10px;
   width: 100%;
   min-height: 54px;
-  padding: 0 20px;
+  padding: 0 14px;
   border: 0;
   border-radius: 999px;
   background: var(--inverse-bg);
+  white-space: nowrap;
   color: var(--inverse-text);
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 650;
 }
 
@@ -984,6 +987,14 @@ html[data-theme="dark"] .client-initials {
 
   .search-box {
     display: none;
+  }
+
+  .header-actions .avatar {
+    display: none;
+  }
+
+  .brand {
+    font-size: 18px;
   }
 
   .command-main {
@@ -1060,11 +1071,11 @@ html[data-theme="dark"] .client-initials {
   }
 
   .metric {
-    padding: 4px 14px;
+    padding: 4px 10px;
   }
 
   .metric-value {
-    font-size: 34px;
+    font-size: 27px;
   }
 
   .metric-label {
@@ -1089,4 +1100,14 @@ html[data-theme="dark"] .client-initials {
   .progress-fill {
     transition: none;
   }
+}
+
+.command-grid > *,
+.bottom-grid > *,
+.inspector-card > * {
+  min-width: 0;
+}
+
+.queue-button {
+  grid-template-columns: 18px minmax(0, 1fr) auto;
 }
