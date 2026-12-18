@@ -13,7 +13,9 @@ import {
 } from "../domain/recovery";
 import { createDemoLeads, DEMO_NOW, isQueueLead } from "../domain/seed";
 import type { Lead, LeadStatus } from "../domain/types";
+import { auditTimelineForLead } from "../domain/audit";
 import { ThemeToggle } from "./ThemeToggle";
+import { WorkspaceSections } from "./WorkspaceSections";
 
 type QueueFilter = "all" | "at_risk" | "breached" | "replied";
 
@@ -274,8 +276,8 @@ export function CommandCenter() {
         <nav className="main-nav" aria-label="Primary">
           <a href="#overview" aria-current="page">Overview</a>
           <a href="#queue">Queue</a>
-          <a href="#proof">Clients</a>
-          <a href="#proof">Proof</a>
+          <a href="#workspace">Clients</a>
+          <a href="#workspace">Proof</a>
           <a href="#demo">Demo Workspace</a>
         </nav>
 
@@ -495,6 +497,15 @@ export function CommandCenter() {
                 )}
               </div>
               {selected.recoverySentAt ? <p className="send-note">Recovery message sent in demo. Sequence step {selected.sequenceStep}.</p> : null}
+              <p className="section-kicker audit-heading">Audit Timeline</p>
+              <ol className="audit-list">
+                {auditTimelineForLead(selected, now).map((event) => (
+                  <li key={event.id}>
+                    <span>{event.detail}</span>
+                    <time>{new Date(event.at).toISOString().slice(11, 16)} UTC</time>
+                  </li>
+                ))}
+              </ol>
             </article>
 
             <article className="inspector-section">
@@ -518,13 +529,15 @@ export function CommandCenter() {
                   {editing ? "Cancel edit" : "Edit message"}
                 </button>
                 <button type="button" className="text-action" onClick={() => markStatus("replied")} disabled={selected.status !== "awaiting_response"}>Mark replied</button>
-                <button type="button" className="text-action" onClick={() => markStatus("booked")} disabled={selected.status === "booked"}>Mark booked</button>
-                <button type="button" className="text-action" onClick={() => markStatus("lost")} disabled={selected.status === "lost"}>Mark lost</button>
+                <button type="button" className="text-action" onClick={() => markStatus("booked")} disabled={selected.status === "booked" || selected.status === "lost" || selected.status === "opted_out"}>Mark booked</button>
+                <button type="button" className="text-action" onClick={() => markStatus("lost")} disabled={selected.status === "lost" || selected.status === "booked" || selected.status === "opted_out"}>Mark lost</button>
               </div>
               <p className="send-note">Human approval required. Demo only, no message leaves this browser.</p>
             </article>
           </section>
         </div>
+
+        <WorkspaceSections leads={leads} now={now} />
       </main>
     </div>
   );
