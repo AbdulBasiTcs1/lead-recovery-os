@@ -1,0 +1,216 @@
+// Lead Recovery OS persistence schema.
+//
+// Status: schema and initial migration are ready, the Prisma client is
+// not wired into the app yet. The running demo still uses the in memory
+// repository behind the same tenant scoped interface. Wiring steps and
+// honest limits live in docs/persistence.md.
+//
+// Tenant isolation is enforced in the database, not only in app code:
+// every tenant owned table carries agencyId, and child rows reference
+// their parent through a composite (agencyId, id) foreign key, so a
+// lead can never point at a client location from another agency.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TeamRole {
+  agency_admin
+  operator
+  client_viewer
+}
+
+enum LeadStatus {
+  awaiting_response
+  replied
+  booked
+  lost
+  opted_out
+}
+
+enum LeadSource {
+  website_form
+  missed_call
+  instagram_dm
+  google_ads
+  crm_webhook
+  manual_demo
+}
+
+enum AuditEventType {
+  lead_captured
+  owner_alerted
+  deadline_breached
+  escalated
+  recovery_sent
+  lead_replied
+  lead_booked
+  lead_lost
+  lead_opted_out
+}
+
+enum NotificationKind {
+  owner_alert
+  escalation_alert
+}
+
+enum NotificationStatus {
+  queued
+  sent
+  failed
+}
+
+model Agency {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships   Membership[]
+  clients       ClientLocation[]
+  leads         Lead[]
+  auditEvents   AuditEvent[]
+  notifications NotificationOutbox[]
+  idempotency   IdempotencyKey[]
+
+  @@map("agencies")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships Membership[]
+
+  @@map("users")
+}
+
+model Membership {
+  id        String   @id @default(cuid())
+  agencyId  String
+  userId    String
+  role      TeamRole
+  createdAt DateTime @default(now())
+
+  agency Agency @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([agencyId, userId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+model ClientLocation {
+  id        String   @id @default(cuid())
+  agencyId  String
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  agency Agency @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  leads  Lead[]
+
+  // Composite key target so Lead can reference (agencyId, clientId).
+  @@unique([agencyId, id])
+  @@index([agencyId])
+  @@map("client_locations")
+}
+
+model Lead {
+  id               String     @id @default(cuid())
+  agencyId         String
+  clientId         String
+  clientName       String
+  leadName         String
+  enquiry          String
+  source           LeadSource
+  sourceLabel      String
+  channelLabel     String
+  owner            String
+  escalationTarget String
+  status           LeadStatus @default(awaiting_response)
+  receivedAt       DateTime
+  deadlineAt       DateTime
+  alertedAt        DateTime?
+  escalatedAt      DateTime?
+  recoverySentAt   DateTime?
+  respondedAt      DateTime?
+  bookedAt         DateTime?
+  sequenceStep     Int        @default(0)
+  messageDraft     String
+  demo             Boolean    @default(false)
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  agency        Agency             @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  client        ClientLocation     @relation(fields: [agencyId, clientId], references: [agencyId, id], onDelete: Restrict)
+  auditEvents   AuditEvent[]
+  notifications NotificationOutbox[]
+  idempotency   IdempotencyKey?
+
+  @@unique([agencyId, id])
+  @@index([agencyId, status, deadlineAt])
+  @@index([agencyId, clientId])
+  @@map("leads")
+}
+
+model AuditEvent {
+  id        String         @id @default(cuid())
+  agencyId  String
+  leadId    String
+  type      AuditEventType
+  actor     String
+  detail    String
+  at        DateTime
+  createdAt DateTime       @default(now())
+
+  agency Agency @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  lead   Lead   @relation(fields: [agencyId, leadId], references: [agencyId, id], onDelete: Cascade)
+
+  @@index([agencyId, leadId, at])
+  @@map("audit_events")
+}
+
+model NotificationOutbox {
+  id         String             @id @default(cuid())
+  agencyId   String
+  leadId     String
+  kind       NotificationKind
+  recipient  String
+  subject    String
+  body       String
+  status     NotificationStatus @default(queued)
+  dedupeKey  String
+  createdAt  DateTime           @default(now())
+  sentAt     DateTime?
+  failReason String?
+
+  agency Agency @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  lead   Lead   @relation(fields: [agencyId, leadId], references: [agencyId, id], onDelete: Cascade)
+
+  @@unique([agencyId, dedupeKey])
+  @@index([agencyId, status, createdAt])
+  @@map("notification_outbox")
+}
+
+model IdempotencyKey {
+  id        String   @id @default(cuid())
+  agencyId  String
+  key       String
+  leadId    String   @unique
+  createdAt DateTime @default(now())
+
+  agency Agency @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  lead   Lead   @relation(fields: [agencyId, leadId], references: [agencyId, id], onDelete: Cascade)
+
+  @@unique([agencyId, key])
+  @@map("idempotency_keys")
+}

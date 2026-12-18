@@ -28,7 +28,10 @@ Working now:
 - Per lead audit timeline in the inspector, derived from recorded lead timestamps.
 - Lead status transition guards: booked, lost and opted out leads cannot move backwards.
 - Security headers on every route and an enforced 64 KB webhook body limit.
-- Unit and integration tests for domain rules, workspace summaries, audit timeline and webhook intake.
+- Tenant scoped leads and repository: agency id resolved on the server, payload cannot spoof a tenant, idempotency keys unique per agency, client viewers limited to their own client locations.
+- Idempotent escalation sweep with a notification outbox. Intents stay queued until a real provider confirms sending.
+- Prisma schema and initial Postgres migration with composite tenant foreign keys. Not wired to a live database yet, see `docs/persistence.md`.
+- Unit and integration tests for domain rules, workspace summaries, audit timeline, webhook intake, tenant isolation and the escalation sweep.
 - CI for lint, typecheck, tests and production build.
 
 Demo data is clearly labelled. Metrics in the demo are sample data, not customer results.
@@ -122,18 +125,28 @@ src/
     ThemeToggle.tsx                  Light and dark theme toggle
   domain/
     types.ts                         Lead and metric types
+    tenancy.ts                       Tenant context, access and permission checks
     recovery.ts                      SLA, escalation, stop and metric rules
     seed.ts                          Clearly labelled demo data
     audit.ts                         Per lead audit timeline
     workspace.ts                     Client summaries, roles, rules, templates
   server/
-    lead-repository.ts               Repository interface and demo store
+    lead-repository.ts               Tenant scoped repository interface and demo store
+    escalation-job.ts                Idempotent alert and escalation sweep
+    notifications.ts                 Notification outbox boundary
     webhook-service.ts               Validation, auth and idempotency logic
     rate-limit.ts                    Demo webhook rate limiter
 tests/
   recovery.test.ts                   Domain rule tests
   webhook.test.ts                    Webhook integration tests
   workspace.test.ts                  Workspace, audit and transition tests
+  tenancy.test.ts                    Tenant isolation tests
+  escalation-job.test.ts             Escalation sweep tests
+prisma/
+  schema.prisma                      Postgres schema, not wired to a live database yet
+  migrations/                        Initial migration SQL
+docs/
+  persistence.md                     Persistence status, isolation design, wiring steps
 ```
 
 The current repository implementation is in memory and resets when the server restarts. That is a deliberate demo persistence boundary for this slice. The repository interface is ready for a Postgres and Prisma implementation.
