@@ -32,8 +32,8 @@ Working now:
 - Idempotent escalation sweep with a notification outbox. Intents stay queued until a real provider confirms sending.
 - Prisma schema and initial Postgres migration with composite tenant foreign keys. Not wired to a live database yet, see `docs/persistence.md`.
 - Draft boundary: templates render only from approved client facts (missing facts fail closed), AI provider drafts and template drafts both require human approval of the exact text before sending, edits reset approval, and opted out or closed leads cannot be drafted. Email dispatch queues approved drafts only; no email provider is connected yet, so nothing claims to be sent.
-- Signed session foundation: HMAC SHA256 session tokens with expiry, tamper detection, HttpOnly cookie helpers and role permission guards. `GET /api/leads` requires a valid session with `leads:read` and returns only the session agency leads. It fails closed with 503 until `SESSION_SECRET` (32+ characters) is configured. No login route issues tokens yet, that arrives with the identity slice.
-- Unit and integration tests for domain rules, workspace summaries, audit timeline, webhook intake, tenant isolation, the escalation sweep, the draft approval boundary and session auth.
+- Signed session foundation: HMAC SHA256 session tokens with expiry, tamper detection, HttpOnly cookie helpers and role permission guards. `GET /api/leads` requires a valid session with `leads:read` and returns only the session agency leads. It fails closed with 503 until `SESSION_SECRET` (32+ characters) is configured. `POST /api/auth/login` issues a session after scrypt password verification against operator configured users (`LEAD_RECOVERY_USERS_JSON`, hashes from `npm run hash-password`), with generic credential failures and per address plus email rate limiting. `POST /api/auth/logout` clears the cookie and `GET /api/auth/me` returns the session identity. There is no signup, password reset or identity provider yet.
+- Unit and integration tests for domain rules, workspace summaries, audit timeline, webhook intake, tenant isolation, the escalation sweep, the draft approval boundary, session auth and login.
 - CI for lint, typecheck, tests and production build.
 
 Demo data is clearly labelled. Metrics in the demo are sample data, not customer results.
@@ -122,6 +122,7 @@ src/
     page.tsx                         Command center route
     api/webhooks/leads/route.ts      Webhook HTTP boundary
     api/leads/route.ts               Authenticated lead list
+    api/auth/login|logout|me        Login, logout and session identity routes
   components/
     CommandCenter.tsx                Interactive demo command center
     WorkspaceSections.tsx            Clients, rules, templates, proof, integrations, team
@@ -141,6 +142,8 @@ src/
     rate-limit.ts                    Demo webhook rate limiter
     session.ts                       Signed sessions, cookie helpers, role guard
     leads-api.ts                     Authenticated tenant scoped lead list
+    login.ts                         Login, logout and identity boundary
+    password.ts                      scrypt password hashing and verification
     email-dispatch.ts                Approved draft email queue boundary
 tests/
   recovery.test.ts                   Domain rule tests
@@ -159,7 +162,7 @@ The current repository implementation is in memory and resets when the server re
 
 ## Next slices
 
-1. Login and identity provider issuing sessions, agency workspaces and team invites.
+1. Signup, password reset, identity provider, agency workspaces and team invites.
 2. Postgres and Prisma persistence with migrations.
 3. Background jobs for timers, alerts, escalation and stale lead sequences.
 4. Email provider integration with approved templates and opt out handling.

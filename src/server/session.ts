@@ -12,9 +12,9 @@ import { roleCan, type TeamRole } from "../domain/workspace";
  * or claim problem, and callers get one generic error so attackers
  * cannot probe which check failed.
  *
- * This is the session foundation only. Password or identity provider
- * login that issues tokens after a real sign in is a later slice, and
- * no route issues a token yet.
+ * Tokens are issued by the login boundary in src/server/login.ts
+ * after password verification. Signup, password reset and identity
+ * provider login are later slices.
  */
 
 export const SESSION_COOKIE_NAME = "lead-recovery-session";

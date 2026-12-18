@@ -24,7 +24,8 @@
         "lint": "eslint .",
         "start": "next start",
         "test": "vitest run",
-        "typecheck": "tsc --noEmit"
+        "typecheck": "tsc --noEmit",
+        "hash-password": "node scripts/hash-password.mjs"
     },
     "version": "0.1.0"
 }
