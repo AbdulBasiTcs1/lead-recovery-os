@@ -1,0 +1,119 @@
+import type { AuditEvent } from "../domain/audit";
+import {
+  AT_RISK_WINDOW_MS,
+  escalateLead,
+  escalationDecision,
+  shouldStopSequence,
+} from "../domain/recovery";
+import type { Lead } from "../domain/types";
+import type { LeadRepository } from "./lead-repository";
+import type { NotificationIntent, NotificationOutbox } from "./notifications";
+
+export interface EscalationSweepResult {
+  readonly agencyId: string;
+  readonly scanned: number;
+  readonly alertedLeadIds: readonly string[];
+  readonly escalatedLeadIds: readonly string[];
+  readonly auditEvents: readonly AuditEvent[];
+  readonly notifications: readonly NotificationIntent[];
+}
+
+/**
+ * One pass of the background timer job for a single agency.
+ *
+ * A scheduler (cron, queue worker) calls this on an interval. The
+ * sweep is idempotent: alertedAt and escalatedAt are stamped on the
+ * lead, notification dedupe keys are stable, and terminal leads
+ * (replied, booked, lost, opted out) are always skipped, so running
+ * the sweep twice never double alerts or double escalates.
+ */
+export async function runEscalationSweep(
+  repository: LeadRepository,
+  outbox: NotificationOutbox,
+  agencyId: string,
+  now: number,
+): Promise<EscalationSweepResult> {
+  const leads = await repository.list(agencyId);
+  const alertedLeadIds: string[] = [];
+  const escalatedLeadIds: string[] = [];
+  const auditEvents: AuditEvent[] = [];
+  const notifications: NotificationIntent[] = [];
+
+  for (const lead of leads) {
+    if (shouldStopSequence(lead)) {
+      continue;
+    }
+
+    let current: Lead = lead;
+
+    const alertDue =
+      current.alertedAt === null && current.deadlineAt - now <= AT_RISK_WINDOW_MS;
+    if (alertDue) {
+      current = { ...current, alertedAt: now };
+      alertedLeadIds.push(current.id);
+      auditEvents.push({
+        id: `${current.id}:owner-alerted:${now}`,
+        leadId: current.id,
+        type: "owner_alerted",
+        actor: "System",
+        detail: `${current.owner} alerted before the response deadline.`,
+        at: now,
+      });
+      notifications.push(
+        await outbox.enqueue({
+          id: `ntf-owner-alert-${current.id}`,
+          agencyId,
+          leadId: current.id,
+          kind: "owner_alert",
+          recipient: current.owner,
+          subject: `Lead waiting: ${current.clientName}`,
+          body: `${current.leadName} asked about ${current.enquiry}. Please reply before the deadline.`,
+          status: "queued",
+          createdAt: now,
+          dedupeKey: `owner-alert:${current.id}`,
+        }),
+      );
+    }
+
+    const decision = escalationDecision(current, now);
+    if (decision.escalate && decision.target !== null) {
+      current = escalateLead(current, now);
+      escalatedLeadIds.push(current.id);
+      auditEvents.push({
+        id: `${current.id}:escalated:${now}`,
+        leadId: current.id,
+        type: "escalated",
+        actor: "System",
+        detail: `Escalated to ${decision.target}. ${decision.reason}`,
+        at: now,
+      });
+      notifications.push(
+        await outbox.enqueue({
+          id: `ntf-escalation-${current.id}`,
+          agencyId,
+          leadId: current.id,
+          kind: "escalation_alert",
+          recipient: decision.target,
+          subject: `Response deadline breached: ${current.clientName}`,
+          body: `${current.leadName} has waited past the response deadline for ${current.clientName}. Owner: ${current.owner}.`,
+          status: "queued",
+          createdAt: now,
+          dedupeKey: `escalation:${current.id}`,
+        }),
+      );
+    }
+
+    if (current !== lead) {
+      await repository.update(agencyId, current);
+    }
+  }
+
+  return {
+    agencyId,
+    scanned: leads.length,
+    alertedLeadIds,
+    escalatedLeadIds,
+    auditEvents,
+    notifications,
+  };
+}
