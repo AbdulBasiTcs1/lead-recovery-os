@@ -1,0 +1,151 @@
+# Lead Recovery OS
+
+[![CI](https://github.com/AbdulBasiTcs1/lead-recovery-os/actions/workflows/ci.yml/badge.svg)](https://github.com/AbdulBasiTcs1/lead-recovery-os/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/AbdulBasiTcs1/lead-recovery-os/actions/workflows/codeql.yml/badge.svg)](https://github.com/AbdulBasiTcs1/lead-recovery-os/actions/workflows/codeql.yml)
+
+Lead Recovery OS helps agencies make sure every client lead gets a fast, useful response and a clear next step.
+
+Agencies generate leads for local service clients, then lose bookings and renewals when client teams reply late, miss enquiries, or fail to follow up. This system captures the lead, starts a response timer, alerts the owner, escalates when the deadline passes, sends a human approved recovery message, moves the lead toward booking, and proves what happened.
+
+![Apple Editorial White locked design](docs/design/apple-editorial-white.webp)
+
+## Current status
+
+First verified MVP slice. This is a working demo command center and webhook intake, not a production multi tenant SaaS yet.
+
+Working now:
+
+- Apple Editorial White command center with Apple Editorial Black dark mode.
+- Theme toggle persisted in localStorage, first visit follows system preference.
+- Interactive recovery queue with All, At Risk, Breached and Replied filters.
+- Lead inspector with owner, deadline countdown, escalation target and draft reply.
+- Approve and send, edit message, mark replied, mark booked and mark lost actions.
+- Demo simulator: new lead, advance time, escalation, recovery message, booking and reset.
+- Typed domain rules for SLA status, escalation, sequence stop rules and recovery metrics.
+- Validated webhook intake at `POST /api/webhooks/leads`.
+- Optional API key check, idempotency handling and structured errors.
+- Unit and integration tests for domain rules and webhook intake.
+- CI for lint, typecheck, tests and production build.
+
+Demo data is clearly labelled. Metrics in the demo are sample data, not customer results.
+
+## Screenshots
+
+### Desktop light
+
+![Desktop light](docs/screenshots/desktop-1440-light.png)
+
+### Desktop dark
+
+![Desktop dark](docs/screenshots/desktop-1440-dark.png)
+
+### Phone light
+
+![Phone light](docs/screenshots/phone-390-light.png)
+
+### Phone dark
+
+![Phone dark](docs/screenshots/phone-390-dark.png)
+
+## Run locally
+
+Requirements: Node.js 22 or newer and npm.
+
+```bash
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000`.
+
+## Quality gate
+
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+All four commands must pass before pushing to `main`.
+
+## Webhook intake
+
+Endpoint:
+
+```http
+POST /api/webhooks/leads
+Content-Type: application/json
+Idempotency-Key: unique-key-from-source-system
+x-api-key: required only when DEMO_WEBHOOK_API_KEY is configured
+```
+
+Example payload:
+
+```json
+{
+  "clientName": "Bright Dental",
+  "leadName": "Emma W.",
+  "enquiry": "Teeth whitening",
+  "source": "website_form",
+  "owner": "Sara Khan",
+  "escalationTarget": "Practice Manager",
+  "slaMinutes": 5
+}
+```
+
+Responses:
+
+- `201` when a new lead is created.
+- `200` with `duplicate: true` when the idempotency key was already processed.
+- `400` with structured validation details for invalid payloads.
+- `401` when an API key is configured and the request key is missing or wrong.
+- `413` when the request body is too large.
+
+Copy `.env.example` to `.env.local` for local configuration. Never commit real keys.
+
+## Architecture
+
+```text
+src/
+  app/
+    page.tsx                         Command center route
+    api/webhooks/leads/route.ts      Webhook HTTP boundary
+  components/
+    CommandCenter.tsx                Interactive demo command center
+    ThemeToggle.tsx                  Light and dark theme toggle
+  domain/
+    types.ts                         Lead and metric types
+    recovery.ts                      SLA, escalation, stop and metric rules
+    seed.ts                          Clearly labelled demo data
+  server/
+    lead-repository.ts               Repository interface and demo store
+    webhook-service.ts               Validation, auth and idempotency logic
+tests/
+  recovery.test.ts                   Domain rule tests
+  webhook.test.ts                    Webhook integration tests
+```
+
+The current repository implementation is in memory and resets when the server restarts. That is a deliberate demo persistence boundary for this slice. The repository interface is ready for a Postgres and Prisma implementation.
+
+## Next slices
+
+1. Authentication, agency workspaces, team roles and tenant isolation tests.
+2. Postgres and Prisma persistence with migrations.
+3. Background jobs for timers, alerts, escalation and stale lead sequences.
+4. Email provider integration with approved templates and opt out handling.
+5. Client locations, lead sources and white label proof reports.
+6. AI reply drafting with human approval and evaluation checks.
+7. Deployment, observability, rate limits and production security review.
+
+## Design
+
+The locked design system is documented in [DESIGN.md](DESIGN.md). Apple Editorial White is the light theme. Apple Editorial Black is the dark theme. Same layout, same hierarchy, one blue accent, hairline dividers, no decorative gradient soup.
+
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md). Security reports belong in [SECURITY.md](SECURITY.md).
+
+## License
+
+Public source for portfolio and demo review. All rights reserved. This is not an open source license. See [LICENSE](LICENSE).
