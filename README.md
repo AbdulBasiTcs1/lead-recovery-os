@@ -31,7 +31,8 @@ Working now:
 - Tenant scoped leads and repository: agency id resolved on the server, payload cannot spoof a tenant, idempotency keys unique per agency, client viewers limited to their own client locations.
 - Idempotent escalation sweep with a notification outbox. Intents stay queued until a real provider confirms sending.
 - Prisma schema and initial Postgres migration with composite tenant foreign keys. Not wired to a live database yet, see `docs/persistence.md`.
-- Unit and integration tests for domain rules, workspace summaries, audit timeline, webhook intake, tenant isolation and the escalation sweep.
+- Draft boundary: templates render only from approved client facts (missing facts fail closed), AI provider drafts and template drafts both require human approval of the exact text before sending, edits reset approval, and opted out or closed leads cannot be drafted. Email dispatch queues approved drafts only; no email provider is connected yet, so nothing claims to be sent.
+- Unit and integration tests for domain rules, workspace summaries, audit timeline, webhook intake, tenant isolation, the escalation sweep and the draft approval boundary.
 - CI for lint, typecheck, tests and production build.
 
 Demo data is clearly labelled. Metrics in the demo are sample data, not customer results.
