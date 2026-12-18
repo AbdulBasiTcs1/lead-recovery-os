@@ -32,7 +32,8 @@ Working now:
 - Idempotent escalation sweep with a notification outbox. Intents stay queued until a real provider confirms sending.
 - Prisma schema and initial Postgres migration with composite tenant foreign keys. Not wired to a live database yet, see `docs/persistence.md`.
 - Draft boundary: templates render only from approved client facts (missing facts fail closed), AI provider drafts and template drafts both require human approval of the exact text before sending, edits reset approval, and opted out or closed leads cannot be drafted. Email dispatch queues approved drafts only; no email provider is connected yet, so nothing claims to be sent.
-- Unit and integration tests for domain rules, workspace summaries, audit timeline, webhook intake, tenant isolation, the escalation sweep and the draft approval boundary.
+- Signed session foundation: HMAC SHA256 session tokens with expiry, tamper detection, HttpOnly cookie helpers and role permission guards. `GET /api/leads` requires a valid session with `leads:read` and returns only the session agency leads. It fails closed with 503 until `SESSION_SECRET` (32+ characters) is configured. No login route issues tokens yet, that arrives with the identity slice.
+- Unit and integration tests for domain rules, workspace summaries, audit timeline, webhook intake, tenant isolation, the escalation sweep, the draft approval boundary and session auth.
 - CI for lint, typecheck, tests and production build.
 
 Demo data is clearly labelled. Metrics in the demo are sample data, not customer results.
@@ -120,6 +121,7 @@ src/
   app/
     page.tsx                         Command center route
     api/webhooks/leads/route.ts      Webhook HTTP boundary
+    api/leads/route.ts               Authenticated lead list
   components/
     CommandCenter.tsx                Interactive demo command center
     WorkspaceSections.tsx            Clients, rules, templates, proof, integrations, team
@@ -137,6 +139,9 @@ src/
     notifications.ts                 Notification outbox boundary
     webhook-service.ts               Validation, auth and idempotency logic
     rate-limit.ts                    Demo webhook rate limiter
+    session.ts                       Signed sessions, cookie helpers, role guard
+    leads-api.ts                     Authenticated tenant scoped lead list
+    email-dispatch.ts                Approved draft email queue boundary
 tests/
   recovery.test.ts                   Domain rule tests
   webhook.test.ts                    Webhook integration tests
@@ -154,7 +159,7 @@ The current repository implementation is in memory and resets when the server re
 
 ## Next slices
 
-1. Authentication, agency workspaces, team roles and tenant isolation tests.
+1. Login and identity provider issuing sessions, agency workspaces and team invites.
 2. Postgres and Prisma persistence with migrations.
 3. Background jobs for timers, alerts, escalation and stale lead sequences.
 4. Email provider integration with approved templates and opt out handling.
