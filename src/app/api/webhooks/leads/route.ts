@@ -20,7 +20,14 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   let body: unknown;
   try {
-    body = await request.json();
+    const text = await request.text();
+    if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) {
+      return NextResponse.json(
+        { ok: false, error: { code: "payload_too_large", message: "Request body is too large." } },
+        { status: 413 },
+      );
+    }
+    body = JSON.parse(text) as unknown;
   } catch {
     return NextResponse.json(
       { ok: false, error: { code: "invalid_json", message: "Request body must be valid JSON." } },

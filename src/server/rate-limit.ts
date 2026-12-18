@@ -29,6 +29,11 @@ export class FixedWindowRateLimiter {
   }
 
   check(key: string, now: number = Date.now()): RateLimitDecision {
+    if (this.windows.size > 10_000) {
+      for (const [windowKey, state] of this.windows) {
+        if (now >= state.resetAt) this.windows.delete(windowKey);
+      }
+    }
     const existing = this.windows.get(key);
     if (!existing || now >= existing.resetAt) {
       this.windows.set(key, { count: 1, resetAt: now + this.windowMs });

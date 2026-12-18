@@ -24,7 +24,11 @@ Working now:
 - Typed domain rules for SLA status, escalation, sequence stop rules and recovery metrics.
 - Validated webhook intake at `POST /api/webhooks/leads`.
 - Optional API key check, idempotency handling and structured errors.
-- Unit and integration tests for domain rules and webhook intake.
+- Agency workspace sections: client locations, recovery rules, message templates, proof report by client, integrations status and team roles with permission checks.
+- Per lead audit timeline in the inspector, derived from recorded lead timestamps.
+- Lead status transition guards: booked, lost and opted out leads cannot move backwards.
+- Security headers on every route and an enforced 64 KB webhook body limit.
+- Unit and integration tests for domain rules, workspace summaries, audit timeline and webhook intake.
 - CI for lint, typecheck, tests and production build.
 
 Demo data is clearly labelled. Metrics in the demo are sample data, not customer results.
@@ -114,11 +118,14 @@ src/
     api/webhooks/leads/route.ts      Webhook HTTP boundary
   components/
     CommandCenter.tsx                Interactive demo command center
+    WorkspaceSections.tsx            Clients, rules, templates, proof, integrations, team
     ThemeToggle.tsx                  Light and dark theme toggle
   domain/
     types.ts                         Lead and metric types
     recovery.ts                      SLA, escalation, stop and metric rules
     seed.ts                          Clearly labelled demo data
+    audit.ts                         Per lead audit timeline
+    workspace.ts                     Client summaries, roles, rules, templates
   server/
     lead-repository.ts               Repository interface and demo store
     webhook-service.ts               Validation, auth and idempotency logic
@@ -126,6 +133,7 @@ src/
 tests/
   recovery.test.ts                   Domain rule tests
   webhook.test.ts                    Webhook integration tests
+  workspace.test.ts                  Workspace, audit and transition tests
 ```
 
 The current repository implementation is in memory and resets when the server restarts. That is a deliberate demo persistence boundary for this slice. The repository interface is ready for a Postgres and Prisma implementation.
