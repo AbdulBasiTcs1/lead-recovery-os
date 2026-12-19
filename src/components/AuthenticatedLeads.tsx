@@ -17,6 +17,15 @@ import {
   type AuthenticatedLeadsState,
   type LeadActionStatus,
 } from "../domain/authenticated-leads";
+import {
+  applyCreatedClient,
+  clientErrorMessage,
+  parseClientsBody,
+  parseCreatedClient,
+  validateClientForm,
+  type ClientFormValues,
+  type ClientLocation,
+} from "../domain/clients";
 import { parseApiErrorCode } from "../domain/login-form";
 import {
   buildProofReport,
@@ -57,6 +66,18 @@ export function AuthenticatedLeads() {
   >({});
   const [creating, setCreating] = useState(false);
   const [createKey, setCreateKey] = useState<string | null>(null);
+  const [clients, setClients] = useState<readonly ClientLocation[] | null>(null);
+  const [clientForm, setClientForm] = useState<ClientFormValues>({
+    name: "",
+    defaultOwner: "",
+    escalationTarget: "",
+    slaMinutes: "5",
+  });
+  const [clientFormErrors, setClientFormErrors] = useState<
+    Readonly<Partial<Record<keyof ClientFormValues, string>>>
+  >({});
+  const [creatingClient, setCreatingClient] = useState(false);
+  const [clientMessage, setClientMessage] = useState<string | null>(null);
   const [queuedAlerts, setQueuedAlerts] = useState<readonly QueuedAlert[] | null>(null);
   const [sweeping, setSweeping] = useState(false);
   const [sweepMessage, setSweepMessage] = useState<string | null>(null);
@@ -168,6 +189,56 @@ export function AuthenticatedLeads() {
     }
   }, [createKey, form]);
 
+  const loadClients = useCallback(async () => {
+    try {
+      const response = await fetch("/api/clients", {
+        headers: { accept: "application/json" },
+        cache: "no-store",
+      });
+      const body: unknown = await response.json().catch(() => null);
+      const loaded = response.status === 200 ? parseClientsBody(body) : null;
+      if (loaded !== null) {
+        setClients(loaded);
+      }
+    } catch {
+      // The panel keeps its last honest state; adding a client reports errors.
+    }
+  }, []);
+
+  const createClient = useCallback(async () => {
+    const checked = validateClientForm(clientForm);
+    if (!checked.ok) {
+      setClientFormErrors(checked.errors);
+      return;
+    }
+    setClientFormErrors({});
+    setCreatingClient(true);
+    setClientMessage(null);
+    try {
+      const response = await fetch("/api/clients", {
+        method: "POST",
+        headers: { accept: "application/json", "content-type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify(checked.payload),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      const created = response.status === 201 ? parseCreatedClient(body) : null;
+      if (created === null) {
+        setClientMessage(clientErrorMessage(response.status, parseApiErrorCode(body)));
+        return;
+      }
+      setClients((current) => applyCreatedClient(current ?? [], created));
+      setClientForm({ name: "", defaultOwner: "", escalationTarget: "", slaMinutes: "5" });
+      setClientMessage(
+        `${created.name} added. New leads for this client default to ${created.defaultOwner}, escalating to ${created.escalationTarget} after ${created.slaMinutes} minutes.`,
+      );
+    } catch {
+      setClientMessage(clientErrorMessage(0, null));
+    } finally {
+      setCreatingClient(false);
+    }
+  }, [clientForm]);
+
   const loadQueuedAlerts = useCallback(async () => {
     try {
       const response = await fetch("/api/jobs/escalation-sweep", {
@@ -224,6 +295,7 @@ export function AuthenticatedLeads() {
         setState(next);
         if (next.kind === "ready") {
           void loadQueuedAlerts();
+          void loadClients();
         }
       }
     }
@@ -231,7 +303,7 @@ export function AuthenticatedLeads() {
     return () => {
       cancelled = true;
     };
-  }, [fetchLeads, loadQueuedAlerts]);
+  }, [fetchLeads, loadClients, loadQueuedAlerts]);
 
   const proofReport =
     state.kind === "ready" && state.leads.length > 0
@@ -297,6 +369,97 @@ export function AuthenticatedLeads() {
           </p>
         ) : null}
         {state.kind === "ready" ? (
+          <div className="sweep-panel" aria-labelledby="clients-heading">
+            <h3 id="clients-heading">Client locations</h3>
+            <p className="workspace-copy">
+              The local businesses your agency generates leads for, with the default owner,
+              escalation target and response target for each. Picking a saved client in the
+              manual lead form fills those defaults in.
+            </p>
+            {clients !== null && clients.length === 0 ? (
+              <p className="workspace-copy" style={{ marginTop: 16 }}>
+                No client locations saved yet. Add your first client below.
+              </p>
+            ) : null}
+            {clients !== null && clients.length > 0 ? (
+              <div className="workspace-grid" style={{ marginTop: 16 }}>
+                {clients.map((client) => {
+                  const clientLeads = state.leads.filter((lead) => lead.clientId === client.id);
+                  const waiting = clientLeads.filter(
+                    (lead) => lead.status === "awaiting_response",
+                  ).length;
+                  return (
+                    <article className="workspace-item" key={client.id}>
+                      <h3>{client.name}</h3>
+                      <p>
+                        Owner {client.defaultOwner} · escalates to {client.escalationTarget}
+                      </p>
+                      <p>
+                        Response target {client.slaMinutes} minutes · {clientLeads.length}{" "}
+                        {clientLeads.length === 1 ? "lead" : "leads"}, {waiting} waiting
+                      </p>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : null}
+            <form
+              className="manual-lead-form"
+              aria-labelledby="add-client-heading"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void createClient();
+              }}
+            >
+              <h3 id="add-client-heading">Add a client location</h3>
+              <div className="manual-lead-grid">
+                {(
+                  [
+                    ["name", "Client name", "Bright Dental"],
+                    ["defaultOwner", "Default owner", "Sara Khan"],
+                    ["escalationTarget", "Escalation target", "Practice Manager"],
+                    ["slaMinutes", "Response target, minutes", "5"],
+                  ] as const
+                ).map(([field, label, placeholder]) => (
+                  <div className="login-field" key={field}>
+                    <label htmlFor={`client-${field}`}>{label}</label>
+                    <input
+                      id={`client-${field}`}
+                      name={field}
+                      type={field === "slaMinutes" ? "number" : "text"}
+                      min={field === "slaMinutes" ? 1 : undefined}
+                      max={field === "slaMinutes" ? 1440 : undefined}
+                      autoComplete="off"
+                      placeholder={placeholder}
+                      value={clientForm[field]}
+                      aria-invalid={clientFormErrors[field] ? true : undefined}
+                      aria-describedby={
+                        clientFormErrors[field] ? `client-${field}-error` : undefined
+                      }
+                      onChange={(event) =>
+                        setClientForm((current) => ({ ...current, [field]: event.target.value }))
+                      }
+                    />
+                    {clientFormErrors[field] ? (
+                      <p className="login-field-error" id={`client-${field}-error`}>
+                        {clientFormErrors[field]}
+                      </p>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+              <button type="submit" className="manual-lead-submit" disabled={creatingClient}>
+                {creatingClient ? "Adding client" : "Add client location"}
+              </button>
+            </form>
+            {clientMessage ? (
+              <p className="workspace-copy" style={{ marginTop: 16 }} role="status">
+                {clientMessage}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+        {state.kind === "ready" ? (
           <form
             className="manual-lead-form"
             aria-labelledby="manual-lead-heading"
@@ -331,11 +494,26 @@ export function AuthenticatedLeads() {
                     autoComplete="off"
                     placeholder={placeholder}
                     value={form[field]}
+                    list={field === "clientName" ? "saved-clients" : undefined}
                     aria-invalid={formErrors[field] ? true : undefined}
                     aria-describedby={formErrors[field] ? `manual-${field}-error` : undefined}
-                    onChange={(event) =>
-                      setForm((current) => ({ ...current, [field]: event.target.value }))
-                    }
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      setForm((current) => {
+                        const next = { ...current, [field]: value };
+                        if (field === "clientName" && clients !== null) {
+                          const saved = clients.find(
+                            (client) => client.name.toLowerCase() === value.trim().toLowerCase(),
+                          );
+                          if (saved) {
+                            next.owner = saved.defaultOwner;
+                            next.escalationTarget = saved.escalationTarget;
+                            next.slaMinutes = String(saved.slaMinutes);
+                          }
+                        }
+                        return next;
+                      });
+                    }}
                   />
                   {formErrors[field] ? (
                     <p className="login-field-error" id={`manual-${field}-error`}>
@@ -345,6 +523,11 @@ export function AuthenticatedLeads() {
                 </div>
               ))}
             </div>
+            <datalist id="saved-clients">
+              {(clients ?? []).map((client) => (
+                <option key={client.id} value={client.name} />
+              ))}
+            </datalist>
             <button type="submit" className="manual-lead-submit" disabled={creating}>
               {creating ? "Adding lead" : "Add lead and start timer"}
             </button>

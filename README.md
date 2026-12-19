@@ -34,7 +34,8 @@ Working now:
 - Draft boundary: templates render only from approved client facts (missing facts fail closed), AI provider drafts and template drafts both require human approval of the exact text before sending, edits reset approval, and opted out or closed leads cannot be drafted. Email dispatch queues approved drafts only; no email provider is connected yet, so nothing claims to be sent.
 - Signed session foundation: HMAC SHA256 session tokens with expiry, tamper detection, HttpOnly cookie helpers and role permission guards. `GET /api/leads` requires a valid session with `leads:read` and returns only the session agency leads. It fails closed with 503 until `SESSION_SECRET` (32+ characters) is configured. `POST /api/auth/login` issues a session after scrypt password verification against operator configured users (`LEAD_RECOVERY_USERS_JSON`, hashes from `npm run hash-password`), with generic credential failures and per address plus email rate limiting. `POST /api/auth/logout` clears the cookie and `GET /api/auth/me` returns the session identity. The `/login` screen signs in against those routes in the locked design, shows the signed in role and agency, and signs out. There is no signup, password reset or identity provider yet. The command center Agency Leads section reads `GET /api/leads` when signed in and shows honest signed out, not configured, forbidden, empty and error states. It never falls back to demo data. Operators can mark a live lead replied, booked or lost from that section through `PATCH /api/leads/:id`, which requires the `leads:write` permission, resolves tenant scope from the session only, returns a generic 404 for another agency lead, rejects moves out of a terminal status with 409, treats repeating the current status as a safe no-op, and is rate limited per agency user. Signed in operators can also add a lead manually from the Agency Leads section through `POST /api/leads`, which requires `leads:write`, fixes the source to manual entry on the server, rejects spoofed tenant, status and demo fields, starts the response timer on save, and honours an `Idempotency-Key` header so a retried submit returns the same lead instead of a duplicate.
 - Live proof report in the Agency Leads section, counted only from the signed in agency leads the server returned: waiting, breached now, missed deadline, replied, booked, escalated and lost counts, median first response, answered within target and booked shares with honest no data states, and a per client table. There is no date range filter yet, so it covers every lead currently stored, and demo sample data never enters it.
-- Unit and integration tests for domain rules, workspace summaries, audit timeline, webhook intake, tenant isolation, the escalation sweep, the draft approval boundary, session auth, login, the inspector draft approval panel, the authenticated leads view, lead status actions, manual lead creation, the operator escalation sweep and the live proof report.
+- Client locations for the signed in agency: `GET /api/clients` requires `clients:read` and `POST /api/clients` requires `clients:write`, so client viewers can do neither. Tenant scope comes from the session only, spoofed tenant and id fields are rejected, names are unique per agency with a 409 on duplicates, and creation is rate limited per agency user. The Agency Leads section lists saved clients with live lead counts, adds new ones with default owner, escalation target and response target, and picking a saved client in the manual lead form fills those defaults in.
+- Unit and integration tests for domain rules, workspace summaries, audit timeline, webhook intake, tenant isolation, the escalation sweep, the draft approval boundary, session auth, login, the inspector draft approval panel, the authenticated leads view, lead status actions, manual lead creation, the operator escalation sweep, the live proof report and client locations.
 - CI for lint, typecheck, tests and production build.
 
 Demo data is clearly labelled. Metrics in the demo are sample data, not customer results.
@@ -125,6 +126,7 @@ src/
     api/webhooks/leads/route.ts      Webhook HTTP boundary
     api/leads/route.ts               Authenticated lead list
     api/leads/[id]/route.ts          Authenticated lead status action
+    api/clients/route.ts             Authenticated client locations
     api/auth/login|logout|me        Login, logout and session identity routes
   components/
     CommandCenter.tsx                Interactive demo command center
@@ -140,6 +142,7 @@ src/
     audit.ts                         Per lead audit timeline
     workspace.ts                     Client summaries, roles, rules, templates
     proof-report.ts                  Live proof counts from agency leads
+    clients.ts                       Client location types, parsing, form rules
   server/
     lead-repository.ts               Tenant scoped repository interface and demo store
     escalation-job.ts                Idempotent alert and escalation sweep
@@ -149,6 +152,8 @@ src/
     rate-limit.ts                    Demo webhook rate limiter
     session.ts                       Signed sessions, cookie helpers, role guard
     leads-api.ts                     Authenticated tenant scoped lead list and status actions
+    clients-api.ts                   Authenticated tenant scoped client locations
+    client-repository.ts             Tenant scoped client store
     login.ts                         Login, logout and identity boundary
     password.ts                      scrypt password hashing and verification
     email-dispatch.ts                Approved draft email queue boundary
@@ -174,7 +179,7 @@ The current repository implementation is in memory and resets when the server re
 2. Postgres and Prisma persistence with migrations.
 3. Scheduled background jobs for timers, alerts, escalation and stale lead sequences. The sweep itself runs on demand today; the interval scheduler is still to come.
 4. Email provider integration with approved templates and opt out handling.
-5. Client locations, lead sources, date ranged and white label proof reports. The live proof report itself is in the Agency Leads section today.
+5. Lead sources per client, date ranged and white label proof reports. Client locations and the live proof report are in the Agency Leads section today.
 6. AI reply drafting with human approval and evaluation checks.
 7. Deployment, observability, rate limits and production security review.
 

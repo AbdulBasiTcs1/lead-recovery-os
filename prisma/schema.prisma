@@ -110,17 +110,22 @@ model Membership {
 }
 
 model ClientLocation {
-  id        String   @id @default(cuid())
-  agencyId  String
-  name      String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id               String   @id @default(cuid())
+  agencyId         String
+  name             String
+  defaultOwner     String   @default("")
+  escalationTarget String   @default("")
+  slaMinutes       Int      @default(5)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   agency Agency @relation(fields: [agencyId], references: [id], onDelete: Cascade)
   leads  Lead[]
 
   // Composite key target so Lead can reference (agencyId, clientId).
   @@unique([agencyId, id])
+  // Client names are unique per agency, matching the API duplicate rule.
+  @@unique([agencyId, name])
   @@index([agencyId])
   @@map("client_locations")
 }
