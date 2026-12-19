@@ -137,3 +137,128 @@ export function sweepErrorMessage(status: number, errorCode: string | null): str
   }
   return "The timer check could not run. Check your connection, then try again.";
 }
+
+/** Automatic timer check status for the signed in agency only. */
+export interface SweepSchedule {
+  readonly enabled: boolean;
+  readonly intervalSeconds: number | null;
+  readonly configError: string | null;
+  readonly running: boolean;
+  readonly startedAt: number | null;
+  readonly nextRunAt: number | null;
+  readonly lastAgencyRun: {
+    readonly startedAt: number;
+    readonly finishedAt: number;
+    readonly scanned: number;
+    readonly alerted: number;
+    readonly escalated: number;
+    readonly failed: boolean;
+  } | null;
+}
+
+function readNullableTimestamp(record: Record<string, unknown>, key: string): number | null | undefined {
+  const value = record[key];
+  if (value === null) return null;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+function parseAgencyRun(value: unknown): SweepSchedule["lastAgencyRun"] | undefined {
+  if (value === null) return null;
+  if (!isRecord(value)) return undefined;
+  const startedAt = readNullableTimestamp(value, "startedAt");
+  const finishedAt = readNullableTimestamp(value, "finishedAt");
+  const scanned = readCount(value, "scanned");
+  const alerted = readCount(value, "alerted");
+  const escalated = readCount(value, "escalated");
+  if (
+    startedAt === null || startedAt === undefined ||
+    finishedAt === null || finishedAt === undefined ||
+    finishedAt < startedAt ||
+    scanned === null || alerted === null || escalated === null ||
+    typeof value.failed !== "boolean"
+  ) {
+    return undefined;
+  }
+  return { startedAt, finishedAt, scanned, alerted, escalated, failed: value.failed };
+}
+
+/** Parses GET /api/jobs/sweep-schedule success body. Null for any other shape. */
+export function parseSweepSchedule(body: unknown): SweepSchedule | null {
+  if (!isRecord(body) || body.ok !== true || !isRecord(body.schedule)) return null;
+  const schedule = body.schedule;
+  const intervalSeconds = schedule.intervalSeconds;
+  const intervalValid =
+    intervalSeconds === null ||
+    (typeof intervalSeconds === "number" &&
+      Number.isInteger(intervalSeconds) &&
+      intervalSeconds >= 10 &&
+      intervalSeconds <= 3600);
+  const configError = schedule.configError;
+  const startedAt = readNullableTimestamp(schedule, "startedAt");
+  const nextRunAt = readNullableTimestamp(schedule, "nextRunAt");
+  const lastAgencyRun = parseAgencyRun(schedule.lastAgencyRun);
+  if (
+    typeof schedule.enabled !== "boolean" ||
+    !intervalValid ||
+    (schedule.enabled && intervalSeconds === null) ||
+    (!schedule.enabled && intervalSeconds !== null) ||
+    !(configError === null || (typeof configError === "string" && configError.length > 0 && configError.length <= 300)) ||
+    typeof schedule.running !== "boolean" ||
+    startedAt === undefined ||
+    nextRunAt === undefined ||
+    lastAgencyRun === undefined
+  ) {
+    return null;
+  }
+  return {
+    enabled: schedule.enabled,
+    intervalSeconds,
+    configError,
+    running: schedule.running,
+    startedAt,
+    nextRunAt,
+    lastAgencyRun,
+  };
+}
+
+function formatClockTime(timestamp: number): string {
+  return new Date(timestamp).toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
+/** Honest automatic schedule copy: never claims a run that did not happen. */
+export function sweepScheduleMessage(schedule: SweepSchedule): string {
+  if (schedule.configError !== null) {
+    return `Automatic timer check is off. ${schedule.configError}`;
+  }
+  if (!schedule.enabled || schedule.intervalSeconds === null) {
+    return (
+      "Automatic timer check is off on this deployment, so deadlines are only " +
+      "checked when an operator runs the check below."
+    );
+  }
+  const base =
+    `Automatic timer check is on, every ${schedule.intervalSeconds} seconds ` +
+    "while this server process runs.";
+  const last = schedule.lastAgencyRun;
+  if (last === null) {
+    return (
+      `${base} No automatic run for your agency yet. It starts checking once ` +
+      "your agency has stored leads."
+    );
+  }
+  if (last.failed) {
+    return (
+      `${base} The last automatic run for your agency at ${formatClockTime(last.finishedAt)} ` +
+      "failed and will retry on the next interval. Run the check below if a lead is waiting."
+    );
+  }
+  const leadWord = last.scanned === 1 ? "lead" : "leads";
+  return (
+    `${base} Last automatic run for your agency at ${formatClockTime(last.finishedAt)} ` +
+    `scanned ${last.scanned} ${leadWord}, alerted ${last.alerted}, escalated ${last.escalated}.`
+  );
+}

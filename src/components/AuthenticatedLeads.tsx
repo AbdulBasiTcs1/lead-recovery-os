@@ -48,11 +48,14 @@ import {
 import {
   parseQueuedAlertsBody,
   parseSweepRun,
+  parseSweepSchedule,
   queuedAlertKindLabel,
   queuedAlertStatusLabel,
   sweepErrorMessage,
+  sweepScheduleMessage,
   sweepSummaryMessage,
   type QueuedAlert,
+  type SweepSchedule,
 } from "../domain/sweep-panel";
 
 /**
@@ -110,6 +113,7 @@ export function AuthenticatedLeads() {
   const [queuedAlerts, setQueuedAlerts] = useState<readonly QueuedAlert[] | null>(null);
   const [sweeping, setSweeping] = useState(false);
   const [sweepMessage, setSweepMessage] = useState<string | null>(null);
+  const [sweepSchedule, setSweepSchedule] = useState<SweepSchedule | null>(null);
 
   const fetchLeads = useCallback(async (): Promise<AuthenticatedLeadsState> => {
     try {
@@ -374,6 +378,22 @@ export function AuthenticatedLeads() {
     }
   }, []);
 
+  const loadSweepSchedule = useCallback(async () => {
+    try {
+      const response = await fetch("/api/jobs/sweep-schedule", {
+        headers: { accept: "application/json" },
+        cache: "no-store",
+      });
+      const body: unknown = await response.json().catch(() => null);
+      const schedule = response.status === 200 ? parseSweepSchedule(body) : null;
+      if (schedule !== null) {
+        setSweepSchedule(schedule);
+      }
+    } catch {
+      // The panel keeps its last honest state; the run button reports errors.
+    }
+  }, []);
+
   const runSweep = useCallback(async () => {
     setSweeping(true);
     setSweepMessage(null);
@@ -416,6 +436,7 @@ export function AuthenticatedLeads() {
           void loadQueuedAlerts();
           void loadClients();
           void loadLeadSources();
+          void loadSweepSchedule();
         }
       }
     }
@@ -423,7 +444,7 @@ export function AuthenticatedLeads() {
     return () => {
       cancelled = true;
     };
-  }, [fetchLeads, loadClients, loadLeadSources, loadQueuedAlerts]);
+  }, [fetchLeads, loadClients, loadLeadSources, loadQueuedAlerts, loadSweepSchedule]);
 
   const proofReport =
     state.kind === "ready" && state.leads.length > 0
@@ -839,6 +860,11 @@ export function AuthenticatedLeads() {
               lost and opted out leads are left alone. No message provider is connected yet, so
               alerts are queued here honestly instead of being sent.
             </p>
+            {sweepSchedule !== null ? (
+              <p className="workspace-copy" style={{ marginTop: 12 }} role="status">
+                {sweepScheduleMessage(sweepSchedule)}
+              </p>
+            ) : null}
             <button
               type="button"
               className="manual-lead-submit"

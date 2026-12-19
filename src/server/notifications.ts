@@ -60,6 +60,8 @@ const globalForOutbox = globalThis as typeof globalThis & {
 export const notificationOutbox: NotificationOutbox =
   globalForOutbox.leadRecoveryOutbox ?? new InMemoryNotificationOutbox();
 
-if (process.env.NODE_ENV !== "production") {
-  globalForOutbox.leadRecoveryOutbox = notificationOutbox as InMemoryNotificationOutbox;
-}
+// Always register on globalThis, production included. Next.js can load
+// this module in more than one bundle (route handlers, instrumentation),
+// and every copy must share the one in memory store or the automatic
+// sweep would scan an empty repository while the API writes elsewhere.
+globalForOutbox.leadRecoveryOutbox = notificationOutbox as InMemoryNotificationOutbox;

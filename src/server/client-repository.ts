@@ -42,7 +42,9 @@ const globalForRepository = globalThis as typeof globalThis & {
 export const clientRepository: ClientRepository =
   globalForRepository.leadRecoveryClientRepository ?? new InMemoryClientRepository();
 
-if (process.env.NODE_ENV !== "production") {
-  globalForRepository.leadRecoveryClientRepository =
-    clientRepository as InMemoryClientRepository;
-}
+// Always register on globalThis, production included. Next.js can load
+// this module in more than one bundle (route handlers, instrumentation),
+// and every copy must share the one in memory store or the automatic
+// sweep would scan an empty repository while the API writes elsewhere.
+globalForRepository.leadRecoveryClientRepository =
+  clientRepository as InMemoryClientRepository;

@@ -3,6 +3,7 @@ import type { LeadRepository } from "./lead-repository";
 import type { NotificationIntent, NotificationOutbox } from "./notifications";
 import type { FixedWindowRateLimiter } from "./rate-limit";
 import { requireSession } from "./session";
+import type { SweepScheduleStatus } from "./sweep-scheduler";
 
 /**
  * Operator triggered escalation sweep.
@@ -174,5 +175,44 @@ export async function handleListQueuedAlerts(
   return {
     status: 200,
     body: { ok: true, queuedAlerts: await queuedAlertViews(outbox, guard.context.agencyId) },
+  };
+}
+
+export interface SweepScheduleApiResult {
+  readonly status: number;
+  readonly body:
+    | { readonly ok: true; readonly schedule: SweepScheduleStatus }
+    | { readonly ok: false; readonly error: { readonly code: string; readonly message: string } };
+}
+
+/**
+ * Automatic timer check status for the session agency. Requires the
+ * jobs:run permission, matching who may run a sweep by hand. The
+ * status provider is asked only for the session agency, so the
+ * response can never carry another agency's run counts.
+ */
+export function handleSweepScheduleStatus(
+  statusForAgency: (agencyId: string) => SweepScheduleStatus,
+  input: {
+    readonly cookieHeader: string | null;
+    readonly sessionSecret: string | undefined;
+    readonly nowSeconds?: number;
+  },
+): SweepScheduleApiResult {
+  const guard = requireSession(
+    input.cookieHeader,
+    input.sessionSecret,
+    "jobs:run",
+    input.nowSeconds,
+  );
+  if (!guard.ok) {
+    return {
+      status: guard.status,
+      body: { ok: false, error: { code: guard.code, message: guard.message } },
+    };
+  }
+  return {
+    status: 200,
+    body: { ok: true, schedule: statusForAgency(guard.context.agencyId) },
   };
 }

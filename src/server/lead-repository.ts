@@ -14,6 +14,12 @@ export interface LeadRepository {
   /** Returns null when the lead is missing or belongs to another agency. */
   update(agencyId: string, lead: Lead): Promise<Lead | null>;
   list(agencyId: string): Promise<readonly Lead[]>;
+  /**
+   * Every agency with stored leads, sorted. Server side only: the
+   * interval sweep runner uses it to visit each tenant in turn. It is
+   * never exposed through an API response.
+   */
+  listAgencyIds(): Promise<readonly string[]>;
 }
 
 function scopedKey(agencyId: string, key: string): string {
@@ -65,6 +71,10 @@ export class InMemoryLeadRepository implements LeadRepository {
   async list(agencyId: string): Promise<readonly Lead[]> {
     return [...this.leads.values()].filter((lead) => lead.agencyId === agencyId);
   }
+
+  async listAgencyIds(): Promise<readonly string[]> {
+    return [...new Set([...this.leads.values()].map((lead) => lead.agencyId))].sort();
+  }
 }
 
 const globalForRepository = globalThis as typeof globalThis & {
@@ -74,6 +84,8 @@ const globalForRepository = globalThis as typeof globalThis & {
 export const leadRepository: LeadRepository =
   globalForRepository.leadRecoveryRepository ?? new InMemoryLeadRepository();
 
-if (process.env.NODE_ENV !== "production") {
-  globalForRepository.leadRecoveryRepository = leadRepository as InMemoryLeadRepository;
-}
+// Always register on globalThis, production included. Next.js can load
+// this module in more than one bundle (route handlers, instrumentation),
+// and every copy must share the one in memory store or the automatic
+// sweep would scan an empty repository while the API writes elsewhere.
+globalForRepository.leadRecoveryRepository = leadRepository as InMemoryLeadRepository;
