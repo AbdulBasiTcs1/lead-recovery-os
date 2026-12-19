@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { leadRepository } from "../../../../server/lead-repository";
+import { leadSourceRepository } from "../../../../server/lead-source-repository";
 import { handleLeadWebhook } from "../../../../server/webhook-service";
 import { FixedWindowRateLimiter } from "../../../../server/rate-limit";
 
@@ -41,6 +42,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     idempotencyKey: request.headers.get("idempotency-key"),
     configuredApiKey: process.env.DEMO_WEBHOOK_API_KEY,
     agencyId: process.env.LEAD_RECOVERY_AGENCY_ID,
+    leadSources: leadSourceRepository,
     rateLimiter: webhookRateLimiter,
     rateLimitKey:
       request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||

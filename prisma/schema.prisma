@@ -43,6 +43,14 @@ enum LeadSource {
   manual_entry
 }
 
+enum LeadSourceKind {
+  website_form
+  missed_call
+  instagram_dm
+  google_ads
+  crm_webhook
+}
+
 enum AuditEventType {
   lead_captured
   owner_alerted
@@ -74,6 +82,7 @@ model Agency {
 
   memberships   Membership[]
   clients       ClientLocation[]
+  leadSources   LeadSource[]
   leads         Lead[]
   auditEvents   AuditEvent[]
   notifications NotificationOutbox[]
@@ -119,8 +128,9 @@ model ClientLocation {
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
-  agency Agency @relation(fields: [agencyId], references: [id], onDelete: Cascade)
-  leads  Lead[]
+  agency      Agency       @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  leads       Lead[]
+  leadSources LeadSource[]
 
   // Composite key target so Lead can reference (agencyId, clientId).
   @@unique([agencyId, id])
@@ -219,4 +229,33 @@ model IdempotencyKey {
 
   @@unique([agencyId, key])
   @@map("idempotency_keys")
+}
+
+model LeadSource {
+  id               String         @id @default(cuid())
+  agencyId         String
+  clientId         String
+  clientName       String
+  name             String
+  kind             LeadSourceKind
+  // Short prefix shown in the UI. The full key is never stored.
+  keyPrefix        String
+  // SHA-256 hash of the webhook API key, unique across all agencies
+  // because the presented key alone resolves the tenant at intake.
+  keyHash          String         @unique
+  // Routing snapshot from the client location at creation time.
+  defaultOwner     String
+  escalationTarget String
+  slaMinutes       Int            @default(5)
+  lastUsedAt       DateTime?
+  revokedAt        DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  agency Agency         @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  client ClientLocation @relation(fields: [agencyId, clientId], references: [agencyId, id], onDelete: Restrict)
+
+  @@unique([agencyId, id])
+  @@index([agencyId, clientId])
+  @@map("lead_sources")
 }

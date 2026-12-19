@@ -107,6 +107,7 @@ const ROLE_PERMISSIONS: Readonly<Record<TeamRole, ReadonlySet<string>>> = {
     "templates:write",
     "team:write",
     "proof:read",
+    "integrations:read",
     "integrations:write",
   ]),
   operator: new Set([
@@ -116,6 +117,7 @@ const ROLE_PERMISSIONS: Readonly<Record<TeamRole, ReadonlySet<string>>> = {
     "clients:write",
     "jobs:run",
     "proof:read",
+    "integrations:read",
   ]),
   client_viewer: new Set(["proof:read"]),
 };

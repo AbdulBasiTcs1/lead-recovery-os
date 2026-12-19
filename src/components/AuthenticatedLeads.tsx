@@ -26,6 +26,19 @@ import {
   type ClientFormValues,
   type ClientLocation,
 } from "../domain/clients";
+import {
+  applyLeadSource,
+  leadSourceErrorMessage,
+  leadSourceKindLabel,
+  leadSourceStatusLabel,
+  LEAD_SOURCE_KINDS,
+  parseCreatedLeadSource,
+  parseLeadSourcesBody,
+  parseRevokedLeadSource,
+  validateLeadSourceForm,
+  type LeadSource,
+  type LeadSourceFormValues,
+} from "../domain/lead-sources";
 import { parseApiErrorCode } from "../domain/login-form";
 import {
   buildProofReport,
@@ -78,6 +91,22 @@ export function AuthenticatedLeads() {
   >({});
   const [creatingClient, setCreatingClient] = useState(false);
   const [clientMessage, setClientMessage] = useState<string | null>(null);
+  const [sources, setSources] = useState<readonly LeadSource[] | null>(null);
+  const [sourceForm, setSourceForm] = useState<LeadSourceFormValues>({
+    clientName: "",
+    name: "",
+    kind: "website_form",
+  });
+  const [sourceFormErrors, setSourceFormErrors] = useState<
+    Readonly<Partial<Record<keyof LeadSourceFormValues, string>>>
+  >({});
+  const [creatingSource, setCreatingSource] = useState(false);
+  const [revokingSourceId, setRevokingSourceId] = useState<string | null>(null);
+  const [sourceMessage, setSourceMessage] = useState<string | null>(null);
+  const [revealedKey, setRevealedKey] = useState<{
+    readonly sourceName: string;
+    readonly apiKey: string;
+  } | null>(null);
   const [queuedAlerts, setQueuedAlerts] = useState<readonly QueuedAlert[] | null>(null);
   const [sweeping, setSweeping] = useState(false);
   const [sweepMessage, setSweepMessage] = useState<string | null>(null);
@@ -239,6 +268,96 @@ export function AuthenticatedLeads() {
     }
   }, [clientForm]);
 
+  const loadLeadSources = useCallback(async () => {
+    try {
+      const response = await fetch("/api/lead-sources", {
+        headers: { accept: "application/json" },
+        cache: "no-store",
+      });
+      const body: unknown = await response.json().catch(() => null);
+      const loaded = response.status === 200 ? parseLeadSourcesBody(body) : null;
+      if (loaded !== null) {
+        setSources(loaded);
+      }
+    } catch {
+      // The panel keeps its last honest state; creating a source reports errors.
+    }
+  }, []);
+
+  const createLeadSource = useCallback(async () => {
+    const checked = validateLeadSourceForm(sourceForm);
+    if (!checked.ok) {
+      setSourceFormErrors(checked.errors);
+      return;
+    }
+    setSourceFormErrors({});
+    setCreatingSource(true);
+    setSourceMessage(null);
+    try {
+      const response = await fetch("/api/lead-sources", {
+        method: "POST",
+        headers: { accept: "application/json", "content-type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify(checked.payload),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      const created = response.status === 201 ? parseCreatedLeadSource(body) : null;
+      if (created === null) {
+        setSourceMessage(leadSourceErrorMessage(response.status, parseApiErrorCode(body)));
+        return;
+      }
+      setSources((current) => applyLeadSource(current ?? [], created.source));
+      setSourceForm({ clientName: "", name: "", kind: "website_form" });
+      // The full key exists only in this response and this panel state.
+      // Hiding it or leaving the page loses it; only a hash is stored.
+      setRevealedKey({ sourceName: created.source.name, apiKey: created.apiKey });
+      setSourceMessage(
+        `${created.source.name} created for ${created.source.clientName}. Copy the key now, it is shown once.`,
+      );
+    } catch {
+      setSourceMessage(leadSourceErrorMessage(0, null));
+    } finally {
+      setCreatingSource(false);
+    }
+  }, [sourceForm]);
+
+  const revokeLeadSource = useCallback(async (source: LeadSource) => {
+    setRevokingSourceId(source.id);
+    setSourceMessage(null);
+    try {
+      const response = await fetch(`/api/lead-sources/${encodeURIComponent(source.id)}`, {
+        method: "DELETE",
+        headers: { accept: "application/json" },
+        cache: "no-store",
+      });
+      const body: unknown = await response.json().catch(() => null);
+      const revoked = response.status === 200 ? parseRevokedLeadSource(body) : null;
+      if (revoked === null) {
+        setSourceMessage(leadSourceErrorMessage(response.status, parseApiErrorCode(body)));
+        return;
+      }
+      setSources((current) => applyLeadSource(current ?? [], revoked));
+      setRevealedKey((current) =>
+        current !== null && current.sourceName === revoked.name ? null : current,
+      );
+      setSourceMessage(`${revoked.name} key revoked. That form can no longer send leads.`);
+    } catch {
+      setSourceMessage(leadSourceErrorMessage(0, null));
+    } finally {
+      setRevokingSourceId(null);
+    }
+  }, []);
+
+  const copyRevealedKey = useCallback(async () => {
+    if (revealedKey === null) return;
+    try {
+      await navigator.clipboard.writeText(revealedKey.apiKey);
+      setSourceMessage("Key copied. Store it in the form or CRM that will send leads.");
+    } catch {
+      setSourceMessage("Copy was blocked by the browser. Select the key text and copy it manually.");
+    }
+  }, [revealedKey]);
+
   const loadQueuedAlerts = useCallback(async () => {
     try {
       const response = await fetch("/api/jobs/escalation-sweep", {
@@ -296,6 +415,7 @@ export function AuthenticatedLeads() {
         if (next.kind === "ready") {
           void loadQueuedAlerts();
           void loadClients();
+          void loadLeadSources();
         }
       }
     }
@@ -303,7 +423,7 @@ export function AuthenticatedLeads() {
     return () => {
       cancelled = true;
     };
-  }, [fetchLeads, loadClients, loadQueuedAlerts]);
+  }, [fetchLeads, loadClients, loadLeadSources, loadQueuedAlerts]);
 
   const proofReport =
     state.kind === "ready" && state.leads.length > 0
@@ -455,6 +575,183 @@ export function AuthenticatedLeads() {
             {clientMessage ? (
               <p className="workspace-copy" style={{ marginTop: 16 }} role="status">
                 {clientMessage}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
+        {state.kind === "ready" ? (
+          <div className="sweep-panel" aria-labelledby="lead-sources-heading">
+            <h3 id="lead-sources-heading">Lead sources</h3>
+            <p className="workspace-copy">
+              One webhook key per client form or channel. Send leads to POST
+              /api/webhooks/leads with the key in the x-api-key header and only the lead name
+              and enquiry in the payload. Agency, client, owner, escalation target and
+              response target come from the source on the server, never from the payload.
+              Only an agency admin can create or revoke a key, and the full key is shown once
+              because only its hash is stored.
+            </p>
+            {sources !== null && sources.length === 0 ? (
+              <p className="workspace-copy" style={{ marginTop: 16 }}>
+                No lead sources yet. Save a client location above, then add its first source
+                below.
+              </p>
+            ) : null}
+            {sources !== null && sources.length > 0 ? (
+              <div className="workspace-grid" style={{ marginTop: 16 }}>
+                {sources.map((source) => (
+                  <article className="workspace-item" key={source.id}>
+                    <h3>{source.name}</h3>
+                    <p>
+                      {source.clientName} · {leadSourceKindLabel(source.kind)} · key starts{" "}
+                      {source.keyPrefix}
+                    </p>
+                    <p>
+                      Owner {source.defaultOwner} · escalates to {source.escalationTarget} ·
+                      response target {source.slaMinutes} minutes
+                    </p>
+                    <p>
+                      <span
+                        className="status-pill"
+                        data-tone={source.revokedAt !== null ? "breached" : "booked"}
+                      >
+                        {leadSourceStatusLabel(source)}
+                      </span>{" "}
+                      {source.lastUsedAt !== null
+                        ? `Last lead ${new Date(source.lastUsedAt).toLocaleString([], {
+                            day: "numeric",
+                            month: "short",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}`
+                        : "No lead received through this key yet"}
+                    </p>
+                    {source.revokedAt === null ? (
+                      <div className="lead-actions">
+                        <button
+                          type="button"
+                          className="text-action"
+                          disabled={revokingSourceId === source.id}
+                          aria-label={`Revoke key for ${source.name}`}
+                          onClick={() => void revokeLeadSource(source)}
+                        >
+                          {revokingSourceId === source.id ? "Revoking" : "Revoke key"}
+                        </button>
+                      </div>
+                    ) : null}
+                  </article>
+                ))}
+              </div>
+            ) : null}
+            {revealedKey !== null ? (
+              <div className="source-key-box" role="status">
+                <h3>Key for {revealedKey.sourceName}, shown once</h3>
+                <p className="workspace-copy">
+                  Copy it into the form or CRM now. It cannot be shown again. If it is lost,
+                  revoke this source and create a new one.
+                </p>
+                <code className="source-key-value">{revealedKey.apiKey}</code>
+                <div className="lead-actions">
+                  <button type="button" className="text-action" onClick={() => void copyRevealedKey()}>
+                    Copy key
+                  </button>
+                  <button
+                    type="button"
+                    className="text-action"
+                    onClick={() => setRevealedKey(null)}
+                  >
+                    I stored it, hide key
+                  </button>
+                </div>
+              </div>
+            ) : null}
+            <form
+              className="manual-lead-form"
+              aria-labelledby="add-lead-source-heading"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void createLeadSource();
+              }}
+            >
+              <h3 id="add-lead-source-heading">Add a lead source</h3>
+              <div className="manual-lead-grid">
+                <div className="login-field">
+                  <label htmlFor="source-clientName">Saved client name</label>
+                  <input
+                    id="source-clientName"
+                    name="clientName"
+                    type="text"
+                    autoComplete="off"
+                    placeholder="Bright Dental"
+                    value={sourceForm.clientName}
+                    list="saved-clients"
+                    aria-invalid={sourceFormErrors.clientName ? true : undefined}
+                    aria-describedby={
+                      sourceFormErrors.clientName ? "source-clientName-error" : undefined
+                    }
+                    onChange={(event) =>
+                      setSourceForm((current) => ({ ...current, clientName: event.target.value }))
+                    }
+                  />
+                  {sourceFormErrors.clientName ? (
+                    <p className="login-field-error" id="source-clientName-error">
+                      {sourceFormErrors.clientName}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="login-field">
+                  <label htmlFor="source-name">Source name</label>
+                  <input
+                    id="source-name"
+                    name="name"
+                    type="text"
+                    autoComplete="off"
+                    placeholder="Website contact form"
+                    value={sourceForm.name}
+                    aria-invalid={sourceFormErrors.name ? true : undefined}
+                    aria-describedby={sourceFormErrors.name ? "source-name-error" : undefined}
+                    onChange={(event) =>
+                      setSourceForm((current) => ({ ...current, name: event.target.value }))
+                    }
+                  />
+                  {sourceFormErrors.name ? (
+                    <p className="login-field-error" id="source-name-error">
+                      {sourceFormErrors.name}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="login-field">
+                  <label htmlFor="source-kind">Source type</label>
+                  <select
+                    id="source-kind"
+                    name="kind"
+                    value={sourceForm.kind}
+                    aria-invalid={sourceFormErrors.kind ? true : undefined}
+                    aria-describedby={sourceFormErrors.kind ? "source-kind-error" : undefined}
+                    onChange={(event) =>
+                      setSourceForm((current) => ({ ...current, kind: event.target.value }))
+                    }
+                  >
+                    {LEAD_SOURCE_KINDS.map((kind) => (
+                      <option key={kind} value={kind}>
+                        {leadSourceKindLabel(kind)}
+                      </option>
+                    ))}
+                  </select>
+                  {sourceFormErrors.kind ? (
+                    <p className="login-field-error" id="source-kind-error">
+                      {sourceFormErrors.kind}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+              <button type="submit" className="manual-lead-submit" disabled={creatingSource}>
+                {creatingSource ? "Creating source" : "Create source and show key once"}
+              </button>
+            </form>
+            {sourceMessage ? (
+              <p className="workspace-copy" style={{ marginTop: 16 }} role="status">
+                {sourceMessage}
               </p>
             ) : null}
           </div>
