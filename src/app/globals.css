@@ -879,6 +879,17 @@ html[data-theme="dark"] .client-initials {
   font-weight: 700;
 }
 
+.draft-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .draft-box {
   min-height: 132px;
   padding: 18px;
@@ -937,8 +948,14 @@ html[data-theme="dark"] .client-initials {
   font-weight: 600;
 }
 
-.text-action:hover {
+.text-action:hover:not(:disabled) {
   text-decoration: underline;
+}
+
+.text-action:disabled {
+  color: var(--muted);
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .send-note {
@@ -994,7 +1011,23 @@ html[data-theme="dark"] .client-initials {
   }
 
   .brand {
-    font-size: 18px;
+    gap: 8px;
+    font-size: 16px;
+  }
+
+  .brand-mark {
+    width: 30px;
+    height: 30px;
+  }
+
+  .header-actions {
+    gap: 8px;
+  }
+
+  .header-actions .sign-in-link {
+    min-height: 36px;
+    padding: 0 12px;
+    white-space: nowrap;
   }
 
   .command-main {

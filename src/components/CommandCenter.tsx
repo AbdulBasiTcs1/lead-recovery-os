@@ -16,6 +16,19 @@ import {
 import { clientIdForName, createDemoLeads, DEMO_AGENCY_ID, DEMO_NOW, isQueueLead } from "../domain/seed";
 import type { Lead, LeadStatus } from "../domain/types";
 import { auditTimelineForLead } from "../domain/audit";
+import {
+  approvePanelDraft,
+  canSendDraft,
+  draftForLead,
+  draftOriginLabel,
+  draftStatusLabel,
+  editPanelDraft,
+  regeneratePanelDraft,
+  rejectPanelDraft,
+  sendPanelDraft,
+  type DraftPanelState,
+} from "../domain/draft-panel";
+import { DraftError } from "../domain/drafting";
 import { ThemeToggle } from "./ThemeToggle";
 import { WorkspaceSections } from "./WorkspaceSections";
 
@@ -114,6 +127,7 @@ export function CommandCenter() {
   const [draft, setDraft] = useState("");
   const [eventLog, setEventLog] = useState("Demo ready. Bright Dental needs a reply in 2m 11s.");
   const [newLeadCount, setNewLeadCount] = useState(0);
+  const [draftPanel, setDraftPanel] = useState<DraftPanelState>({});
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow((value) => value + 1000), 1000);
@@ -151,6 +165,14 @@ export function CommandCenter() {
 
   const currentLead: Lead = selected;
   const selectedSla = getSlaStatus(selected, now);
+  const selectedDraft = (() => {
+    try {
+      return draftForLead(draftPanel, selected, now);
+    } catch {
+      return null;
+    }
+  })();
+  const draftSendable = selectedDraft !== null && canSendDraft(selectedDraft, selected);
   const timelineSteps = [
     { label: "Capture", detail: "Missed lead detected", time: "0s", done: true },
     { label: "Alert", detail: "Owner notified", time: selected.alertedAt ? "12s" : "Pending", done: selected.alertedAt !== null },
@@ -182,18 +204,62 @@ export function CommandCenter() {
   function selectLead(lead: Lead) {
     setSelectedId(lead.id);
     setEditing(false);
-    setDraft(lead.messageDraft);
+    setDraft("");
     setEventLog(`${lead.clientName} selected. Owner ${lead.owner}. ${statusLabel(lead, now)}.`);
   }
 
-  function approveAndSend() {
-    if (editing) {
-      updateLead(currentLead.id, (lead) => approveRecoveryMessage({ ...lead, messageDraft: draft }, now));
-    } else {
-      updateLead(currentLead.id, (lead) => approveRecoveryMessage(lead, now));
+  function runDraftAction(action: () => DraftPanelState, message: string) {
+    try {
+      setDraftPanel(action());
+      setEventLog(message);
+    } catch (error) {
+      setEventLog(error instanceof DraftError ? error.message : "Draft action failed.");
     }
+  }
+
+  function approveDraft() {
+    runDraftAction(
+      () => approvePanelDraft(draftPanel, currentLead, now),
+      `Exact draft text approved for ${currentLead.clientName}. It can now be sent.`,
+    );
+  }
+
+  function rejectDraft() {
+    runDraftAction(
+      () => rejectPanelDraft(draftPanel, currentLead, now),
+      `Draft rejected for ${currentLead.clientName}. Nothing was sent.`,
+    );
+  }
+
+  function regenerateDraft() {
+    runDraftAction(
+      () => regeneratePanelDraft(draftPanel, currentLead, now),
+      `Fresh template draft created for ${currentLead.clientName}. Approval required again.`,
+    );
+  }
+
+  function saveDraftEdit() {
+    runDraftAction(
+      () => editPanelDraft(draftPanel, currentLead, draft, now),
+      "Edited draft saved. Approval reset, the new exact text needs approval.",
+    );
     setEditing(false);
-    setEventLog(`Recovery message approved and sent for ${currentLead.clientName}. Proof logged in demo.`);
+  }
+
+  function approveAndSend() {
+    try {
+      setDraftPanel(sendPanelDraft(draftPanel, currentLead, now));
+    } catch (error) {
+      setEventLog(
+        error instanceof DraftError
+          ? `${error.message}. Approve the exact draft text first.`
+          : "Send failed.",
+      );
+      return;
+    }
+    updateLead(currentLead.id, (lead) => approveRecoveryMessage(lead, now));
+    setEditing(false);
+    setEventLog(`Approved recovery message sent in demo for ${currentLead.clientName}. Proof logged.`);
   }
 
   function markStatus(status: LeadStatus) {
@@ -260,6 +326,7 @@ export function CommandCenter() {
     setFilter("all");
     setQuery("");
     setEditing(false);
+    setDraftPanel({});
     setNewLeadCount(0);
     setEventLog("Demo reset. Bright Dental needs a reply in 2m 11s.");
   }
@@ -434,7 +501,7 @@ export function CommandCenter() {
             <button type="button" onClick={simulateNewLead}>Simulate new lead</button>
             <button type="button" onClick={advanceTime}>Advance 3 minutes</button>
             <button type="button" onClick={escalateSelected} disabled={selected.escalatedAt !== null || selected.status !== "awaiting_response"}>Escalate selected</button>
-            <button type="button" onClick={approveAndSend} disabled={selected.status !== "awaiting_response"}>Send recovery</button>
+            <button type="button" onClick={approveAndSend} disabled={!draftSendable}>Send approved recovery</button>
             <button type="button" onClick={() => markStatus("booked")} disabled={selected.status === "booked"}>Book selected</button>
             <button type="button" onClick={resetDemo}>Reset demo</button>
           </div>
@@ -490,14 +557,24 @@ export function CommandCenter() {
 
             <article className="inspector-section">
               <p className="section-kicker">Draft Reply</p>
+              {selectedDraft ? (
+                <p className="draft-meta">
+                  <span className="status-pill" data-tone={selectedDraft.status === "approved" || selectedDraft.status === "sent" ? "booked" : selectedDraft.status === "rejected" ? "breached" : "at_risk"}>
+                    {draftStatusLabel(selectedDraft)}
+                  </span>
+                  <span>{draftOriginLabel(selectedDraft)}. Approved facts only.</span>
+                </p>
+              ) : (
+                <p className="draft-meta">Drafting is closed for this lead status.</p>
+              )}
               <div className="draft-box" style={{ marginTop: 16 }}>
                 {editing ? (
                   <label>
                     <span className="sr-only">Edit recovery message</span>
-                    <textarea value={draft} onChange={(event) => setDraft(event.target.value)} />
+                    <textarea value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={1000} />
                   </label>
                 ) : (
-                  selected.messageDraft
+                  (selectedDraft?.body ?? selected.messageDraft)
                 )}
               </div>
               {selected.recoverySentAt ? <p className="send-note">Recovery message sent in demo. Sequence step {selected.sequenceStep}.</p> : null}
@@ -517,16 +594,33 @@ export function CommandCenter() {
                 type="button"
                 className="approve-button"
                 onClick={approveAndSend}
-                disabled={selected.status !== "awaiting_response" || (editing && draft.trim().length === 0)}
+                disabled={!draftSendable || editing}
               >
-                Approve and Send <span aria-hidden="true">→</span>
+                Send approved text <span aria-hidden="true">→</span>
               </button>
               <div className="inspector-actions">
+                <button type="button" className="text-action" onClick={approveDraft} disabled={!selectedDraft || selectedDraft.status !== "pending_approval" || editing}>
+                  Approve exact text
+                </button>
+                <button type="button" className="text-action" onClick={rejectDraft} disabled={!selectedDraft || selectedDraft.status !== "pending_approval" || editing}>
+                  Reject draft
+                </button>
+                {selectedDraft?.status === "rejected" ? (
+                  <button type="button" className="text-action" onClick={regenerateDraft}>
+                    New template draft
+                  </button>
+                ) : null}
+                {editing ? (
+                  <button type="button" className="text-action" onClick={saveDraftEdit} disabled={draft.trim().length === 0}>
+                    Save edit, reset approval
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="text-action"
+                  disabled={!selectedDraft || selectedDraft.status === "sent" || selectedDraft.status === "rejected"}
                   onClick={() => {
-                    setDraft(selected.messageDraft);
+                    setDraft(selectedDraft?.body ?? "");
                     setEditing((value) => !value);
                   }}
                 >
@@ -536,7 +630,7 @@ export function CommandCenter() {
                 <button type="button" className="text-action" onClick={() => markStatus("booked")} disabled={selected.status === "booked" || selected.status === "lost" || selected.status === "opted_out"}>Mark booked</button>
                 <button type="button" className="text-action" onClick={() => markStatus("lost")} disabled={selected.status === "lost" || selected.status === "booked" || selected.status === "opted_out"}>Mark lost</button>
               </div>
-              <p className="send-note">Human approval required. Demo only, no message leaves this browser.</p>
+              <p className="send-note">Human approval of the exact text is required before sending. Editing resets approval. Demo only, no message leaves this browser.</p>
             </article>
           </section>
         </div>
