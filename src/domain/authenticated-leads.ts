@@ -33,6 +33,7 @@ const LEAD_SOURCES: readonly LeadSource[] = [
   "google_ads",
   "crm_webhook",
   "manual_demo",
+  "manual_entry",
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -254,4 +255,112 @@ export function leadActionErrorMessage(status: number, errorCode: string | null)
     return "Sign in is not configured on this deployment yet, so leads cannot be updated.";
   }
   return "That update did not save. Check your connection, then retry.";
+}
+
+/** Manual lead creation form values, as typed by a signed in operator. */
+export interface ManualLeadFormValues {
+  readonly clientName: string;
+  readonly leadName: string;
+  readonly enquiry: string;
+  readonly owner: string;
+  readonly escalationTarget: string;
+  readonly slaMinutes: string;
+}
+
+export interface ManualLeadPayload {
+  readonly clientName: string;
+  readonly leadName: string;
+  readonly enquiry: string;
+  readonly owner: string;
+  readonly escalationTarget: string;
+  readonly slaMinutes: number;
+}
+
+export type ManualLeadFormResult =
+  | { readonly ok: true; readonly payload: ManualLeadPayload }
+  | { readonly ok: false; readonly errors: Readonly<Partial<Record<keyof ManualLeadFormValues, string>>> };
+
+const MANUAL_FIELD_LIMITS: Readonly<Record<string, number>> = {
+  clientName: 120,
+  leadName: 120,
+  enquiry: 500,
+  owner: 120,
+  escalationTarget: 120,
+};
+
+const MANUAL_FIELD_LABELS: Readonly<Record<string, string>> = {
+  clientName: "Client name",
+  leadName: "Lead name",
+  enquiry: "Enquiry",
+  owner: "Owner",
+  escalationTarget: "Escalation target",
+};
+
+/**
+ * Client side validation for the manual lead form. The server repeats
+ * every check; this only gives fast, plain feedback before sending.
+ */
+export function validateManualLeadForm(values: ManualLeadFormValues): ManualLeadFormResult {
+  const errors: Partial<Record<keyof ManualLeadFormValues, string>> = {};
+  const trimmed = {
+    clientName: values.clientName.trim(),
+    leadName: values.leadName.trim(),
+    enquiry: values.enquiry.trim(),
+    owner: values.owner.trim(),
+    escalationTarget: values.escalationTarget.trim(),
+  };
+  for (const [field, value] of Object.entries(trimmed)) {
+    const label = MANUAL_FIELD_LABELS[field] ?? field;
+    if (value.length === 0) {
+      errors[field as keyof ManualLeadFormValues] = `${label} is required.`;
+    } else if (value.length > (MANUAL_FIELD_LIMITS[field] ?? 120)) {
+      errors[field as keyof ManualLeadFormValues] =
+        `${label} must be ${MANUAL_FIELD_LIMITS[field]} characters or fewer.`;
+    }
+  }
+  const slaText = values.slaMinutes.trim();
+  const slaMinutes = slaText === "" ? 5 : Number(slaText);
+  if (!Number.isInteger(slaMinutes) || slaMinutes < 1 || slaMinutes > 1440) {
+    errors.slaMinutes = "Response target must be a whole number of minutes from 1 to 1440.";
+  }
+  if (Object.keys(errors).length > 0) {
+    return { ok: false, errors };
+  }
+  return { ok: true, payload: { ...trimmed, slaMinutes } };
+}
+
+/** Parses a POST /api/leads success body. Null for any other shape. */
+export function parseCreatedLead(body: unknown): Lead | null {
+  return parseUpdatedLead(body);
+}
+
+/** Adds a server confirmed lead, replacing any copy with the same id. */
+export function applyCreatedLead(
+  leads: readonly Lead[],
+  created: Lead,
+): readonly Lead[] {
+  return sortAuthenticatedLeads([
+    ...leads.filter((lead) => lead.id !== created.id),
+    created,
+  ]);
+}
+
+/** Plain copy for a failed manual lead creation. */
+export function manualLeadErrorMessage(status: number, errorCode: string | null): string {
+  if (status === 400 || errorCode === "invalid_payload") {
+    return "Some details were not accepted. Check every field, then retry.";
+  }
+  if (status === 401 || errorCode === "authentication_required") {
+    return "Your session ended. Sign in again, then retry.";
+  }
+  if (status === 403 || errorCode === "permission_denied") {
+    return "Your role cannot add leads. Ask an agency admin for operator access.";
+  }
+  if (status === 429 || errorCode === "rate_limited") {
+    return "Too many leads added at once. Wait a moment, then retry.";
+  }
+  if (status === 503 || errorCode === "auth_not_configured") {
+    return "Sign in is not configured on this deployment yet, so leads cannot be added.";
+  }
+  return "That lead did not save. Check your connection, then retry.";
 }

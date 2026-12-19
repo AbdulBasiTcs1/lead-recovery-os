@@ -40,6 +40,7 @@ enum LeadSource {
   google_ads
   crm_webhook
   manual_demo
+  manual_entry
 }
 
 enum AuditEventType {

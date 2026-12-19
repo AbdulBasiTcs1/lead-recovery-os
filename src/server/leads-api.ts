@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { canTransitionLead, transitionLead } from "../domain/recovery";
+import { clientIdForName } from "../domain/seed";
 import { canAccessLead, scopeLeadsToTenant } from "../domain/tenancy";
 import type { Lead, LeadStatus } from "../domain/types";
 import type { LeadRepository } from "./lead-repository";
@@ -163,4 +164,156 @@ export async function handleUpdateLeadStatus(
     return updateError(404, "lead_not_found", "Lead not found.");
   }
   return { status: 200, body: { ok: true, lead: saved } };
+}
+
+const NO_CONTROL_CHARACTERS = /^[^\u0000-\u001f\u007f]*$/;
+
+function manualText(max: number) {
+  return z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .regex(NO_CONTROL_CHARACTERS, "Control characters are not allowed.");
+}
+
+const createLeadSchema = z
+  .object({
+    clientName: manualText(120),
+    leadName: manualText(120),
+    enquiry: manualText(500),
+    owner: manualText(120),
+    escalationTarget: manualText(120),
+    slaMinutes: z.number().int().min(1).max(1440).default(5),
+  })
+  .strict();
+
+export interface LeadCreateApiResult {
+  readonly status: number;
+  readonly retryAfterSeconds?: number;
+  readonly body:
+    | { readonly ok: true; readonly duplicate: boolean; readonly lead: Lead }
+    | {
+        readonly ok: false;
+        readonly error: {
+          readonly code: string;
+          readonly message: string;
+          readonly details?: readonly { readonly path: string; readonly message: string }[];
+        };
+      };
+}
+
+function createError(
+  status: number,
+  code: string,
+  message: string,
+  details?: readonly { readonly path: string; readonly message: string }[],
+): LeadCreateApiResult {
+  return {
+    status,
+    body: { ok: false, error: details === undefined ? { code, message } : { code, message, details } },
+  };
+}
+
+/**
+ * Manual lead creation by a signed in operator. Requires leads:write,
+ * so client viewers can never create leads. Agency and client scope
+ * come from the verified session and the client name only: the strict
+ * schema rejects a spoofed agencyId, clientId, status or demo flag.
+ * The source is fixed to manual_entry on the server. An optional
+ * idempotency key makes a retried submit return the same lead
+ * instead of creating a duplicate.
+ */
+export async function handleCreateLead(
+  repository: LeadRepository,
+  input: {
+    readonly body: unknown;
+    readonly cookieHeader: string | null;
+    readonly sessionSecret: string | undefined;
+    readonly idempotencyKey?: string | null;
+    readonly nowSeconds?: number;
+    readonly nowMs?: number;
+    readonly createId?: () => string;
+    readonly rateLimiter?: FixedWindowRateLimiter;
+  },
+): Promise<LeadCreateApiResult> {
+  const guard = requireSession(
+    input.cookieHeader,
+    input.sessionSecret,
+    "leads:write",
+    input.nowSeconds,
+  );
+  if (!guard.ok) {
+    return createError(guard.status, guard.code, guard.message);
+  }
+
+  const nowMs = input.nowMs ?? Date.now();
+  if (input.rateLimiter) {
+    const decision = input.rateLimiter.check(
+      `${guard.context.agencyId}:${guard.context.userId}`,
+      nowMs,
+    );
+    if (!decision.allowed) {
+      return {
+        ...createError(429, "rate_limited", "Too many leads added. Wait, then try again."),
+        retryAfterSeconds: decision.retryAfterSeconds,
+      };
+    }
+  }
+
+  const parsed = createLeadSchema.safeParse(input.body);
+  if (!parsed.success) {
+    return createError(
+      400,
+      "invalid_payload",
+      "Lead details failed validation.",
+      parsed.error.issues.map((issue) => ({
+        path: issue.path.join("."),
+        message: issue.message,
+      })),
+    );
+  }
+
+  const idempotencyKey = input.idempotencyKey?.trim() || crypto.randomUUID();
+  if (idempotencyKey.length > 200) {
+    return createError(400, "invalid_idempotency_key", "Idempotency-Key must be 200 characters or fewer.");
+  }
+
+  const agencyId = guard.context.agencyId;
+  const existing = await repository.findByIdempotencyKey(agencyId, idempotencyKey);
+  if (existing) {
+    return { status: 200, body: { ok: true, duplicate: true, lead: existing } };
+  }
+
+  const payload = parsed.data;
+  const lead: Lead = {
+    id: input.createId?.() ?? crypto.randomUUID(),
+    agencyId,
+    clientId: clientIdForName(payload.clientName),
+    clientName: payload.clientName,
+    leadName: payload.leadName,
+    enquiry: payload.enquiry,
+    source: "manual_entry",
+    sourceLabel: "Manual entry",
+    channelLabel: "Manual",
+    owner: payload.owner,
+    escalationTarget: payload.escalationTarget,
+    status: "awaiting_response",
+    receivedAt: nowMs,
+    deadlineAt: nowMs + payload.slaMinutes * 60_000,
+    alertedAt: nowMs,
+    escalatedAt: null,
+    recoverySentAt: null,
+    respondedAt: null,
+    bookedAt: null,
+    sequenceStep: 0,
+    messageDraft: `Hi ${payload.leadName}, thanks for contacting ${payload.clientName}. We are reviewing your enquiry and will confirm the next step shortly.`,
+    demo: false,
+  };
+
+  const created = await repository.create(lead, idempotencyKey);
+  return {
+    status: created.id === lead.id ? 201 : 200,
+    body: { ok: true, duplicate: created.id !== lead.id, lead: created },
+  };
 }

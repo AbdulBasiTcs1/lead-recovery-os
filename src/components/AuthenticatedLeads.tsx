@@ -3,12 +3,17 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
+  applyCreatedLead,
   applyUpdatedLead,
   authenticatedLeadStatusLabel,
   authenticatedLeadsState,
   availableLeadActions,
   leadActionErrorMessage,
+  manualLeadErrorMessage,
+  parseCreatedLead,
   parseUpdatedLead,
+  validateManualLeadForm,
+  type ManualLeadFormValues,
   type AuthenticatedLeadsState,
   type LeadActionStatus,
 } from "../domain/authenticated-leads";
@@ -25,6 +30,19 @@ export function AuthenticatedLeads() {
   const [now, setNow] = useState(() => Date.now());
   const [busyLeadId, setBusyLeadId] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [form, setForm] = useState<ManualLeadFormValues>({
+    clientName: "",
+    leadName: "",
+    enquiry: "",
+    owner: "",
+    escalationTarget: "",
+    slaMinutes: "5",
+  });
+  const [formErrors, setFormErrors] = useState<
+    Readonly<Partial<Record<keyof ManualLeadFormValues, string>>>
+  >({});
+  const [creating, setCreating] = useState(false);
+  const [createKey, setCreateKey] = useState<string | null>(null);
 
   const fetchLeads = useCallback(async (): Promise<AuthenticatedLeadsState> => {
     try {
@@ -79,6 +97,60 @@ export function AuthenticatedLeads() {
     [],
   );
 
+  const createLead = useCallback(async () => {
+    const checked = validateManualLeadForm(form);
+    if (!checked.ok) {
+      setFormErrors(checked.errors);
+      return;
+    }
+    setFormErrors({});
+    setCreating(true);
+    setActionMessage(null);
+    // One idempotency key per intended lead: a retried submit after a
+    // network failure returns the same lead instead of a duplicate.
+    const key = createKey ?? crypto.randomUUID();
+    setCreateKey(key);
+    try {
+      const response = await fetch("/api/leads", {
+        method: "POST",
+        headers: {
+          accept: "application/json",
+          "content-type": "application/json",
+          "idempotency-key": key,
+        },
+        cache: "no-store",
+        body: JSON.stringify(checked.payload),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      const created =
+        response.status === 201 || response.status === 200 ? parseCreatedLead(body) : null;
+      if (created === null) {
+        setActionMessage(manualLeadErrorMessage(response.status, parseApiErrorCode(body)));
+        return;
+      }
+      setCreateKey(null);
+      setForm({
+        clientName: "",
+        leadName: "",
+        enquiry: "",
+        owner: "",
+        escalationTarget: "",
+        slaMinutes: "5",
+      });
+      setNow(Date.now());
+      setState((current) =>
+        current.kind === "ready"
+          ? { kind: "ready", leads: applyCreatedLead(current.leads, created) }
+          : current,
+      );
+      setActionMessage(`${created.leadName} added for ${created.clientName}. Timer started.`);
+    } catch {
+      setActionMessage(manualLeadErrorMessage(0, null));
+    } finally {
+      setCreating(false);
+    }
+  }, [createKey, form]);
+
   useEffect(() => {
     let cancelled = false;
     async function checkLeads() {
@@ -101,7 +173,7 @@ export function AuthenticatedLeads() {
           <p className="section-kicker">Agency Leads</p>
           <h2 id="agency-leads-heading">Your live queue.</h2>
           <p className="workspace-copy">
-            Leads received through your webhook for your signed in agency. This list never mixes
+            Leads for your signed in agency, from your webhook or added manually. This list never mixes
             with the demo sample above.
           </p>
         </div>
@@ -137,8 +209,62 @@ export function AuthenticatedLeads() {
         ) : null}
         {state.kind === "ready" && state.leads.length === 0 ? (
           <p className="workspace-copy" style={{ marginTop: 24 }}>
-            No leads yet for your agency. New webhook leads will appear here, waiting leads first.
+            No leads yet for your agency. Add one manually below, or new webhook leads will appear here, waiting leads first.
           </p>
+        ) : null}
+        {state.kind === "ready" ? (
+          <form
+            className="manual-lead-form"
+            aria-labelledby="manual-lead-heading"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void createLead();
+            }}
+          >
+            <h3 id="manual-lead-heading">Add a lead manually</h3>
+            <p className="workspace-copy">
+              For phone and walk in enquiries. The response timer starts when you save.
+            </p>
+            <div className="manual-lead-grid">
+              {(
+                [
+                  ["clientName", "Client name", "Bright Dental"],
+                  ["leadName", "Lead name", "Emma W."],
+                  ["enquiry", "Enquiry", "Teeth whitening"],
+                  ["owner", "Owner", "Sara Khan"],
+                  ["escalationTarget", "Escalation target", "Practice Manager"],
+                  ["slaMinutes", "Response target, minutes", "5"],
+                ] as const
+              ).map(([field, label, placeholder]) => (
+                <div className="login-field" key={field}>
+                  <label htmlFor={`manual-${field}`}>{label}</label>
+                  <input
+                    id={`manual-${field}`}
+                    name={field}
+                    type={field === "slaMinutes" ? "number" : "text"}
+                    min={field === "slaMinutes" ? 1 : undefined}
+                    max={field === "slaMinutes" ? 1440 : undefined}
+                    autoComplete="off"
+                    placeholder={placeholder}
+                    value={form[field]}
+                    aria-invalid={formErrors[field] ? true : undefined}
+                    aria-describedby={formErrors[field] ? `manual-${field}-error` : undefined}
+                    onChange={(event) =>
+                      setForm((current) => ({ ...current, [field]: event.target.value }))
+                    }
+                  />
+                  {formErrors[field] ? (
+                    <p className="login-field-error" id={`manual-${field}-error`}>
+                      {formErrors[field]}
+                    </p>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+            <button type="submit" className="manual-lead-submit" disabled={creating}>
+              {creating ? "Adding lead" : "Add lead and start timer"}
+            </button>
+          </form>
         ) : null}
         {actionMessage ? (
           <p className="workspace-copy" style={{ marginTop: 24 }} role="status">

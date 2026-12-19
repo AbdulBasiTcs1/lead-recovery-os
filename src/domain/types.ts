@@ -13,7 +13,8 @@ export type LeadSource =
   | "instagram_dm"
   | "google_ads"
   | "crm_webhook"
-  | "manual_demo";
+  | "manual_demo"
+  | "manual_entry";
 
 export interface Lead {
   readonly id: string;
