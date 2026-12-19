@@ -1427,7 +1427,8 @@ html[data-theme="dark"] .client-initials {
 }
 
 .login-field input,
-.login-field select {
+.login-field select,
+.login-field textarea {
   width: 100%;
   min-height: 50px;
   padding: 0 14px;
@@ -1442,7 +1443,8 @@ html[data-theme="dark"] .client-initials {
   color: var(--faint);
 }
 
-.login-field input[aria-invalid="true"] {
+.login-field input[aria-invalid="true"],
+.login-field textarea[aria-invalid="true"] {
   border-color: var(--red);
 }
 
@@ -1600,6 +1602,19 @@ html[data-theme="dark"] .client-initials {
 .manual-lead-form .login-field select {
   min-height: 46px;
   font-size: 15px;
+}
+
+.template-body-field {
+  grid-column: 1 / -1;
+}
+
+.manual-lead-form .login-field textarea {
+  min-height: 104px;
+  padding: 12px 14px;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.5;
+  resize: vertical;
 }
 
 .manual-lead-submit {

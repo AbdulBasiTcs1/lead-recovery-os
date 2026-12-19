@@ -57,6 +57,7 @@ import {
   type QueuedAlert,
   type SweepSchedule,
 } from "../domain/sweep-panel";
+import { TemplatesPanel } from "./TemplatesPanel";
 
 /**
  * Live agency leads from GET /api/leads. Scope comes from the verified
@@ -777,6 +778,7 @@ export function AuthenticatedLeads() {
             ) : null}
           </div>
         ) : null}
+        {state.kind === "ready" ? <TemplatesPanel /> : null}
         {state.kind === "ready" ? (
           <form
             className="manual-lead-form"

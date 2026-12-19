@@ -68,6 +68,12 @@ enum NotificationKind {
   escalation_alert
 }
 
+enum TemplateChannel {
+  sms
+  email
+  sms_email
+}
+
 enum NotificationStatus {
   queued
   sent
@@ -83,6 +89,7 @@ model Agency {
   memberships   Membership[]
   clients       ClientLocation[]
   leadSources   LeadSource[]
+  templates     MessageTemplate[]
   leads         Lead[]
   auditEvents   AuditEvent[]
   notifications NotificationOutbox[]
@@ -258,4 +265,24 @@ model LeadSource {
   @@unique([agencyId, id])
   @@index([agencyId, clientId])
   @@map("lead_sources")
+}
+
+model MessageTemplate {
+  id               String          @id @default(cuid())
+  agencyId         String
+  name             String
+  channel          TemplateChannel
+  body             String
+  // Fixed true in the API: a human approves the exact rendered text.
+  requiresApproval Boolean         @default(true)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  agency Agency @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+
+  @@unique([agencyId, id])
+  // Template names are unique per agency, matching the API duplicate rule.
+  @@unique([agencyId, name])
+  @@index([agencyId])
+  @@map("message_templates")
 }
