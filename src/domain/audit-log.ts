@@ -24,6 +24,11 @@ export const AUDIT_ACTIONS = [
   "recovery_rule_created",
   "recovery_rule_deleted",
   "workspace_created",
+  "team_invite_created",
+  "team_invite_revoked",
+  "team_member_joined",
+  "team_member_removed",
+  "team_member_role_changed",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
@@ -35,6 +40,7 @@ export const AUDIT_SUBJECT_TYPES = [
   "template",
   "recovery_rule",
   "agency",
+  "team_member",
 ] as const;
 
 export type AuditSubjectType = (typeof AUDIT_SUBJECT_TYPES)[number];
@@ -70,6 +76,11 @@ const ACTION_LABELS: Readonly<Record<AuditAction, string>> = {
   recovery_rule_created: "Recovery rule added",
   recovery_rule_deleted: "Recovery rule deleted",
   workspace_created: "Workspace created",
+  team_invite_created: "Team invite created",
+  team_invite_revoked: "Team invite revoked",
+  team_member_joined: "Team member joined",
+  team_member_removed: "Team member removed",
+  team_member_role_changed: "Team member role changed",
 };
 
 export function auditActionLabel(action: AuditAction): string {

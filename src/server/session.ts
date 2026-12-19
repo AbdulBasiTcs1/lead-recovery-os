@@ -2,6 +2,7 @@ import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { TenantContext } from "../domain/tenancy";
 import { roleCan, type TeamRole } from "../domain/workspace";
+import { sessionRevocation } from "./session-revocation";
 
 /**
  * Signed session tokens for the agency workspace.
@@ -29,6 +30,7 @@ export interface SessionClaims {
   readonly role: TeamRole;
   readonly clientIds: readonly string[];
   readonly issuedAtSeconds: number;
+  readonly issuedAtMs: number;
   readonly expiresAtSeconds: number;
   readonly sessionId: string;
 }
@@ -56,6 +58,7 @@ const claimsSchema = z
     role: z.enum(["agency_admin", "operator", "client_viewer"]),
     clientIds: z.array(z.string().trim().min(1).max(128)).max(200),
     iat: z.number().int().nonnegative(),
+    iatMs: z.number().int().nonnegative(),
     exp: z.number().int().positive(),
     jti: z.string().trim().min(1).max(128),
   })
@@ -86,10 +89,12 @@ function sign(payloadPart: string, secret: string): Buffer {
 export function createSessionToken(
   input: SessionInput,
   secret: string,
-  nowSeconds: number = Math.floor(Date.now() / 1000),
+  nowSeconds?: number,
   ttlSeconds: number = DEFAULT_SESSION_TTL_SECONDS,
 ): string {
   assertSecret(secret);
+  const issuedAtMs = nowSeconds === undefined ? Date.now() : nowSeconds * 1000;
+  const issuedAtSeconds = Math.floor(issuedAtMs / 1000);
   if (!Number.isInteger(ttlSeconds) || ttlSeconds <= 0 || ttlSeconds > 7 * 24 * 60 * 60) {
     throw new SessionConfigError("Session lifetime must be between 1 second and 7 days.");
   }
@@ -98,8 +103,9 @@ export function createSessionToken(
     agencyId: input.agencyId,
     role: input.role,
     clientIds: [...(input.clientIds ?? [])],
-    iat: nowSeconds,
-    exp: nowSeconds + ttlSeconds,
+    iat: issuedAtSeconds,
+    iatMs: issuedAtMs,
+    exp: issuedAtSeconds + ttlSeconds,
     jti: randomUUID(),
   });
   const payloadPart = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
@@ -161,6 +167,7 @@ export function verifySessionToken(
       role: claims.role,
       clientIds: claims.clientIds,
       issuedAtSeconds: claims.iat,
+      issuedAtMs: claims.iatMs,
       expiresAtSeconds: claims.exp,
       sessionId: claims.jti,
     },
@@ -242,7 +249,7 @@ export function requireSession(
   cookieHeader: string | null | undefined,
   secret: string | undefined,
   permission?: string,
-  nowSeconds: number = Math.floor(Date.now() / 1000),
+  nowSeconds?: number,
 ): SessionGuardResult {
   if (secret === undefined) {
     return {
@@ -257,7 +264,12 @@ export function requireSession(
     secret,
     nowSeconds,
   );
-  if (!verified.ok) {
+  if (
+    !verified.ok ||
+    sessionRevocation.isRevoked(verified.claims.userId, verified.claims.issuedAtMs)
+  ) {
+    // A removed member or a member whose role changed loses existing
+    // sessions at once, not at token expiry. Same generic error.
     return {
       ok: false,
       status: 401,

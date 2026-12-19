@@ -59,6 +59,7 @@ import {
 } from "../domain/sweep-panel";
 import { AuditPanel } from "./AuditPanel";
 import { RulesPanel } from "./RulesPanel";
+import { TeamPanel } from "./TeamPanel";
 import { TemplatesPanel } from "./TemplatesPanel";
 
 /**
@@ -782,6 +783,7 @@ export function AuthenticatedLeads() {
         ) : null}
         {state.kind === "ready" ? <RulesPanel /> : null}
         {state.kind === "ready" ? <TemplatesPanel /> : null}
+        {state.kind === "ready" ? <TeamPanel /> : null}
         {state.kind === "ready" ? <AuditPanel /> : null}
         {state.kind === "ready" ? (
           <form

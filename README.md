@@ -39,7 +39,8 @@ Working now:
 - Message templates for the signed in agency: `GET /api/templates` requires `templates:read` (agency admin and operator) and `POST /api/templates` plus `DELETE /api/templates/:id` require `templates:write`, which only agency admins hold because template wording is what customers receive. A template may only use the approved facts `{{lead_name}}`, `{{client_name}}`, `{{option_one}}`, `{{option_two}}` and `{{callback_window}}`, must include the lead and client names, and unknown placeholders are rejected with 400 so wording cannot invent a price or a time. Human approval of the exact rendered text is fixed on the server and cannot be switched off from the payload, names are unique per agency with a 409 on duplicates, another agency template deletes as a generic 404, and changes are rate limited per agency user. The Agency Leads section lists templates with their facts, shows a clearly labelled sample preview while writing, and adds or deletes templates. Templates are stored in memory today and reset on server restart, like the rest of the live data.
 - Recovery rules for the signed in agency: `GET /api/rules` requires `rules:read` (agency admin and operator) and `POST /api/rules` plus `DELETE /api/rules/:id` require `rules:write`, which only agency admins hold because a rule sets the response standard and who receives the escalation. A rule names the response target in minutes, an early alert that must land before the deadline, the escalation target, the maximum recovery attempts (1 to 10) and optional quiet hours as a complete 24 hour start and end pair. Names are unique per agency with a 409 on duplicates, another agency rule deletes as a generic 404, spoofed tenant fields are rejected, and changes are rate limited per agency user. The Agency Leads section lists rules and adds or deletes them. One rule can be marked as the default for new leads: creating a new default demotes the previous one in the same agency only. New manual and webhook leads snapshot the default rule response target, alert window, escalation target and attempt cap at intake, and the rule wins over payload or lead source target and escalation values. The lead card shows the rule name it arrived under, and later rule changes never rewrite existing leads. The escalation sweep alerts the owner inside the snapshot alert window, and an alert window of 0 means no early alert. Without a default rule, intake values stand with a 3 minute early alert window. Rules are stored in memory today and reset on server restart, like the rest of the live data.
 - Live audit log for the signed in agency: `GET /api/audit` requires `audit:read` (agency admin and operator, client viewer 403, no session 401, no secret 503), returns only the session agency events newest first, capped at 100 by default with an optional `limit` from 1 to 200 and any other query parameter rejected with 400. Events are recorded after manual lead creation, webhook lead creation, lead status changes, sweep owner alerts queued and lead escalations, client creation, lead source creation and key revocation, template creation and deletion, and recovery rule creation and deletion. The actor is the session user id and role, or webhook or system sweep. Key material is never recorded, only the short key prefix. Recording never breaks the primary action. The Agency Leads section shows an Audit log panel with a refresh button. Events are append only in memory today and reset on server restart, like the rest of the live data. The Prisma schema carries an `AgencyAuditEvent` model and migration for the same shape, not wired to a live database yet.
-- Unit and integration tests for domain rules, workspace summaries, audit timeline, webhook intake, tenant isolation, the escalation sweep, the draft approval boundary, session auth, login, the inspector draft approval panel, the authenticated leads view, lead status actions, manual lead creation, the operator escalation sweep, the live proof report, client locations, lead sources, the automatic sweep interval runner, message templates, recovery rules, default rule intake snapshots the live audit log and workspace signup.
+- Team management for the signed in agency: `GET /api/team` requires `team:read` (agency admin and operator) and lists only the session agency members and pending invites, with operator configured users shown read only. `POST /api/team` requires `team:write` (agency admin only) and creates a one time invite for an email and role. No email provider is connected yet, so the invite is a link the admin shares themselves: the token is shown once, only its SHA-256 hash is stored, it expires in 7 days, and one pending invite per email is enforced. A client viewer invite must name saved client locations in the agency. `DELETE /api/team/invites/:id` revokes an invite, `PATCH /api/team/members/:id` changes a member role and client scope, and `DELETE /api/team/members/:id` removes a member. Admins cannot change or remove themselves, the last agency admin cannot be demoted or removed, another agency member is a generic 404, and changes are rate limited per agency user. Removing a member or changing their role revokes their existing sessions at once instead of waiting for token expiry. `POST /api/auth/accept-invite` joins the invite agency with the invite role after setting a password of at least 12 characters and issues a session; unknown, expired, revoked and used links return the same generic error. The Agency Leads section has a Team panel, and the invite link opens an `/invite` page with the token in the link fragment so it stays out of server logs. Team records and invites are stored in memory today and reset on server restart, like the rest of the live data.
+- Unit and integration tests for domain rules, workspace summaries, audit timeline, webhook intake, tenant isolation, the escalation sweep, the draft approval boundary, session auth, login, the inspector draft approval panel, the authenticated leads view, lead status actions, manual lead creation, the operator escalation sweep, the live proof report, client locations, lead sources, the automatic sweep interval runner, message templates, recovery rules, default rule intake snapshots, the live audit log, workspace signup and team invites, role changes and session revocation.
 - CI for lint, typecheck, tests and production build.
 
 Demo data is clearly labelled. Metrics in the demo are sample data, not customer results.
@@ -160,7 +161,11 @@ src/
     api/rules/route.ts               Authenticated recovery rules
     api/rules/[id]/route.ts          Delete a recovery rule
     api/audit/route.ts               Live audit log for the session agency
+    api/team/route.ts                Team list and one time invites
+    api/team/invites/[id]/route.ts   Revoke a team invite
+    api/team/members/[id]/route.ts  Change role, remove a member
     api/auth/login|logout|me|signup Login, logout, identity and signup routes
+    api/auth/accept-invite/route.ts  Join an agency through an invite link
   components/
     CommandCenter.tsx                Interactive demo command center
     LoginForm.tsx                    Sign in, create workspace, session check, sign out
@@ -168,6 +173,8 @@ src/
     TemplatesPanel.tsx               Agency templates with sample preview
     RulesPanel.tsx                   Agency recovery rules
     AuditPanel.tsx                   Live audit log panel
+    TeamPanel.tsx                    Team members, invites, roles
+    InviteAcceptForm.tsx             Accept a one time team invite
     ThemeToggle.tsx                  Light and dark theme toggle
   domain/
     types.ts                         Lead and metric types
@@ -184,6 +191,7 @@ src/
     templates.ts                     Template approved facts, parsing, form rules
     recovery-rules.ts                Recovery rule types, parsing, form rules
     audit-log.ts                     Agency audit event types, labels, parsing
+    team.ts                          Team types, invite form, parsing
   server/
     lead-repository.ts               Tenant scoped repository interface and demo store
     escalation-job.ts                Idempotent alert and escalation sweep
@@ -207,6 +215,9 @@ src/
     login.ts                         Login, logout and identity boundary
     signup.ts                        Workspace creation boundary
     user-repository.ts               Registered user store, hashed passwords only
+    team-api.ts                      Team invites, roles, removal, accept invite
+    team-invite-repository.ts        Hashed invite token store, tenant scoped
+    session-revocation.ts            Revokes sessions on team changes
     password.ts                      scrypt password hashing and verification
     email-dispatch.ts                Approved draft email queue boundary
 tests/
@@ -228,7 +239,7 @@ The current repository implementation is in memory and resets when the server re
 
 ## Next slices
 
-1. Email verification, password reset, identity provider and team invites. Signup creates a workspace and its first agency admin today.
+1. Email verification, password reset and identity provider. Signup creates a workspace and its first agency admin, and admins invite team members with one time links today; email delivery of invites arrives with an email provider.
 2. Postgres and Prisma persistence with migrations.
 3. A durable background job queue for timers, alerts, escalation and stale lead sequences once persistence exists. The sweep runs on demand and on an in process interval today; that timer stops with the server process.
 4. Email provider integration with approved templates and opt out handling.
