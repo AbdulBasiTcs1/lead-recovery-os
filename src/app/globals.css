@@ -1625,3 +1625,62 @@ html[data-theme="dark"] .client-initials {
     width: 100%;
   }
 }
+
+.sweep-panel {
+  margin-top: 24px;
+  padding: 22px;
+  border: 1px solid var(--hairline-soft);
+  border-radius: 14px;
+  background: var(--surface-soft);
+}
+
+.sweep-panel h3 {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.sweep-panel .manual-lead-submit {
+  margin-top: 18px;
+}
+
+.queued-alerts {
+  display: grid;
+  gap: 0;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.queued-alerts li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+  border-top: 1px solid var(--hairline-soft);
+}
+
+.queued-alerts li div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.queued-alerts li span {
+  color: var(--muted);
+}
+
+.queued-alerts .status-pill {
+  flex: none;
+  color: inherit;
+}
+
+@media (max-width: 820px) {
+  .queued-alerts li {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+}

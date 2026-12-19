@@ -46,3 +46,20 @@ export class InMemoryNotificationOutbox implements NotificationOutbox {
     return [...this.intents.values()].filter((intent) => intent.agencyId === agencyId);
   }
 }
+
+const globalForOutbox = globalThis as typeof globalThis & {
+  leadRecoveryOutbox?: InMemoryNotificationOutbox;
+};
+
+/**
+ * Shared demo outbox, same process memory limits as the lead
+ * repository: queued intents reset when the server restarts, and no
+ * provider drains them yet. The Prisma outbox table replaces this
+ * behind the same interface once a database exists.
+ */
+export const notificationOutbox: NotificationOutbox =
+  globalForOutbox.leadRecoveryOutbox ?? new InMemoryNotificationOutbox();
+
+if (process.env.NODE_ENV !== "production") {
+  globalForOutbox.leadRecoveryOutbox = notificationOutbox as InMemoryNotificationOutbox;
+}

@@ -29,11 +29,11 @@ Working now:
 - Lead status transition guards: booked, lost and opted out leads cannot move backwards.
 - Security headers on every route and an enforced 64 KB webhook body limit.
 - Tenant scoped leads and repository: agency id resolved on the server, payload cannot spoof a tenant, idempotency keys unique per agency, client viewers limited to their own client locations.
-- Idempotent escalation sweep with a notification outbox. Intents stay queued until a real provider confirms sending.
+- Idempotent escalation sweep with a notification outbox. Intents stay queued until a real provider confirms sending. Signed in operators can run the same sweep on demand from the Agency Leads section through `POST /api/jobs/escalation-sweep`, which requires the `jobs:run` permission, resolves tenant scope from the session only, rejects any request fields, is rate limited per agency user, and reports scanned, alerted and escalated counts plus the queued alerts. `GET /api/jobs/escalation-sweep` lists queued alerts for the session agency without running a sweep. A scheduler calling the sweep on an interval is still a later slice, and queued alerts are never shown as sent.
 - Prisma schema and initial Postgres migration with composite tenant foreign keys. Not wired to a live database yet, see `docs/persistence.md`.
 - Draft boundary: templates render only from approved client facts (missing facts fail closed), AI provider drafts and template drafts both require human approval of the exact text before sending, edits reset approval, and opted out or closed leads cannot be drafted. Email dispatch queues approved drafts only; no email provider is connected yet, so nothing claims to be sent.
 - Signed session foundation: HMAC SHA256 session tokens with expiry, tamper detection, HttpOnly cookie helpers and role permission guards. `GET /api/leads` requires a valid session with `leads:read` and returns only the session agency leads. It fails closed with 503 until `SESSION_SECRET` (32+ characters) is configured. `POST /api/auth/login` issues a session after scrypt password verification against operator configured users (`LEAD_RECOVERY_USERS_JSON`, hashes from `npm run hash-password`), with generic credential failures and per address plus email rate limiting. `POST /api/auth/logout` clears the cookie and `GET /api/auth/me` returns the session identity. The `/login` screen signs in against those routes in the locked design, shows the signed in role and agency, and signs out. There is no signup, password reset or identity provider yet. The command center Agency Leads section reads `GET /api/leads` when signed in and shows honest signed out, not configured, forbidden, empty and error states. It never falls back to demo data. Operators can mark a live lead replied, booked or lost from that section through `PATCH /api/leads/:id`, which requires the `leads:write` permission, resolves tenant scope from the session only, returns a generic 404 for another agency lead, rejects moves out of a terminal status with 409, treats repeating the current status as a safe no-op, and is rate limited per agency user. Signed in operators can also add a lead manually from the Agency Leads section through `POST /api/leads`, which requires `leads:write`, fixes the source to manual entry on the server, rejects spoofed tenant, status and demo fields, starts the response timer on save, and honours an `Idempotency-Key` header so a retried submit returns the same lead instead of a duplicate.
-- Unit and integration tests for domain rules, workspace summaries, audit timeline, webhook intake, tenant isolation, the escalation sweep, the draft approval boundary, session auth, login, the inspector draft approval panel, the authenticated leads view, lead status actions and manual lead creation.
+- Unit and integration tests for domain rules, workspace summaries, audit timeline, webhook intake, tenant isolation, the escalation sweep, the draft approval boundary, session auth, login, the inspector draft approval panel, the authenticated leads view, lead status actions, manual lead creation and the operator escalation sweep.
 - CI for lint, typecheck, tests and production build.
 
 Demo data is clearly labelled. Metrics in the demo are sample data, not customer results.
@@ -141,6 +141,7 @@ src/
   server/
     lead-repository.ts               Tenant scoped repository interface and demo store
     escalation-job.ts                Idempotent alert and escalation sweep
+    sweep-api.ts                     Operator sweep trigger and queued alerts
     notifications.ts                 Notification outbox boundary
     webhook-service.ts               Validation, auth and idempotency logic
     rate-limit.ts                    Demo webhook rate limiter
@@ -155,6 +156,7 @@ tests/
   workspace.test.ts                  Workspace, audit and transition tests
   tenancy.test.ts                    Tenant isolation tests
   escalation-job.test.ts             Escalation sweep tests
+  sweep-api.test.ts                  Operator sweep API and panel tests
 prisma/
   schema.prisma                      Postgres schema, not wired to a live database yet
   migrations/                        Initial migration SQL
@@ -168,7 +170,7 @@ The current repository implementation is in memory and resets when the server re
 
 1. Signup, password reset, identity provider, agency workspaces and team invites.
 2. Postgres and Prisma persistence with migrations.
-3. Background jobs for timers, alerts, escalation and stale lead sequences.
+3. Scheduled background jobs for timers, alerts, escalation and stale lead sequences. The sweep itself runs on demand today; the interval scheduler is still to come.
 4. Email provider integration with approved templates and opt out handling.
 5. Client locations, lead sources and white label proof reports.
 6. AI reply drafting with human approval and evaluation checks.

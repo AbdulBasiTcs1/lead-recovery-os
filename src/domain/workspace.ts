@@ -100,13 +100,14 @@ const ROLE_PERMISSIONS: Readonly<Record<TeamRole, ReadonlySet<string>>> = {
   agency_admin: new Set([
     "leads:read",
     "leads:write",
+    "jobs:run",
     "rules:write",
     "templates:write",
     "team:write",
     "proof:read",
     "integrations:write",
   ]),
-  operator: new Set(["leads:read", "leads:write", "proof:read"]),
+  operator: new Set(["leads:read", "leads:write", "jobs:run", "proof:read"]),
   client_viewer: new Set(["proof:read"]),
 };
 

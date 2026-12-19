@@ -18,6 +18,15 @@ import {
   type LeadActionStatus,
 } from "../domain/authenticated-leads";
 import { parseApiErrorCode } from "../domain/login-form";
+import {
+  parseQueuedAlertsBody,
+  parseSweepRun,
+  queuedAlertKindLabel,
+  queuedAlertStatusLabel,
+  sweepErrorMessage,
+  sweepSummaryMessage,
+  type QueuedAlert,
+} from "../domain/sweep-panel";
 
 /**
  * Live agency leads from GET /api/leads. Scope comes from the verified
@@ -43,6 +52,9 @@ export function AuthenticatedLeads() {
   >({});
   const [creating, setCreating] = useState(false);
   const [createKey, setCreateKey] = useState<string | null>(null);
+  const [queuedAlerts, setQueuedAlerts] = useState<readonly QueuedAlert[] | null>(null);
+  const [sweeping, setSweeping] = useState(false);
+  const [sweepMessage, setSweepMessage] = useState<string | null>(null);
 
   const fetchLeads = useCallback(async (): Promise<AuthenticatedLeadsState> => {
     try {
@@ -151,6 +163,53 @@ export function AuthenticatedLeads() {
     }
   }, [createKey, form]);
 
+  const loadQueuedAlerts = useCallback(async () => {
+    try {
+      const response = await fetch("/api/jobs/escalation-sweep", {
+        headers: { accept: "application/json" },
+        cache: "no-store",
+      });
+      const body: unknown = await response.json().catch(() => null);
+      const alerts = response.status === 200 ? parseQueuedAlertsBody(body) : null;
+      if (alerts !== null) {
+        setQueuedAlerts(alerts);
+      }
+    } catch {
+      // The panel keeps its last honest state; the run button reports errors.
+    }
+  }, []);
+
+  const runSweep = useCallback(async () => {
+    setSweeping(true);
+    setSweepMessage(null);
+    try {
+      const response = await fetch("/api/jobs/escalation-sweep", {
+        method: "POST",
+        headers: { accept: "application/json", "content-type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({}),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      const summary = response.status === 200 ? parseSweepRun(body) : null;
+      if (summary === null) {
+        setSweepMessage(sweepErrorMessage(response.status, parseApiErrorCode(body)));
+        return;
+      }
+      setQueuedAlerts(summary.queuedAlerts);
+      setSweepMessage(sweepSummaryMessage(summary));
+      // Refresh the queue so escalated leads show their new state.
+      const next = await fetchLeads();
+      setNow(Date.now());
+      if (next.kind === "ready") {
+        setState(next);
+      }
+    } catch {
+      setSweepMessage(sweepErrorMessage(0, null));
+    } finally {
+      setSweeping(false);
+    }
+  }, [fetchLeads]);
+
   useEffect(() => {
     let cancelled = false;
     async function checkLeads() {
@@ -158,13 +217,16 @@ export function AuthenticatedLeads() {
       if (!cancelled) {
         setNow(Date.now());
         setState(next);
+        if (next.kind === "ready") {
+          void loadQueuedAlerts();
+        }
       }
     }
     void checkLeads();
     return () => {
       cancelled = true;
     };
-  }, [fetchLeads]);
+  }, [fetchLeads, loadQueuedAlerts]);
 
   return (
     <section className="workspace-card" id="agency-leads" aria-labelledby="agency-leads-heading">
@@ -266,6 +328,51 @@ export function AuthenticatedLeads() {
             </button>
           </form>
         ) : null}
+        {state.kind === "ready" ? (
+          <div className="sweep-panel" aria-labelledby="sweep-heading">
+            <h3 id="sweep-heading">Response timer check</h3>
+            <p className="workspace-copy">
+              Checks every waiting lead against its response deadline. Owners near the deadline
+              are alerted, breached leads escalate to their escalation target, and booked, replied,
+              lost and opted out leads are left alone. No message provider is connected yet, so
+              alerts are queued here honestly instead of being sent.
+            </p>
+            <button
+              type="button"
+              className="manual-lead-submit"
+              disabled={sweeping}
+              onClick={() => void runSweep()}
+            >
+              {sweeping ? "Checking timers" : "Run timer check now"}
+            </button>
+            {sweepMessage ? (
+              <p className="workspace-copy" style={{ marginTop: 16 }} role="status">
+                {sweepMessage}
+              </p>
+            ) : null}
+            {queuedAlerts !== null && queuedAlerts.length === 0 ? (
+              <p className="workspace-copy" style={{ marginTop: 16 }}>
+                No queued alerts. Run the timer check after a deadline passes and the escalation
+                alert will appear here.
+              </p>
+            ) : null}
+            {queuedAlerts !== null && queuedAlerts.length > 0 ? (
+              <ul className="queued-alerts">
+                {queuedAlerts.map((alert) => (
+                  <li key={alert.id}>
+                    <div>
+                      <strong>{queuedAlertKindLabel(alert.kind)}</strong> for {alert.recipient}
+                      <span>{alert.subject}</span>
+                    </div>
+                    <span className="status-pill" data-tone="at_risk">
+                      {queuedAlertStatusLabel(alert.status)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
         {actionMessage ? (
           <p className="workspace-copy" style={{ marginTop: 24 }} role="status">
             {actionMessage}
@@ -302,6 +409,11 @@ export function AuthenticatedLeads() {
                   >
                     {authenticatedLeadStatusLabel(lead, now)}
                   </span>{" "}
+                  {lead.escalatedAt !== null ? (
+                    <span className="status-pill" data-tone="breached">
+                      Escalated to {lead.escalationTarget}
+                    </span>
+                  ) : null}{" "}
                   {lead.demo ? <span className="status-pill">Demo</span> : null}
                 </p>
                 {availableLeadActions(lead).length > 0 ? (
