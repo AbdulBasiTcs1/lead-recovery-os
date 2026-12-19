@@ -57,6 +57,7 @@ import {
   type QueuedAlert,
   type SweepSchedule,
 } from "../domain/sweep-panel";
+import { RulesPanel } from "./RulesPanel";
 import { TemplatesPanel } from "./TemplatesPanel";
 
 /**
@@ -778,6 +779,7 @@ export function AuthenticatedLeads() {
             ) : null}
           </div>
         ) : null}
+        {state.kind === "ready" ? <RulesPanel /> : null}
         {state.kind === "ready" ? <TemplatesPanel /> : null}
         {state.kind === "ready" ? (
           <form

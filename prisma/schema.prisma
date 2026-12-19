@@ -90,6 +90,7 @@ model Agency {
   clients       ClientLocation[]
   leadSources   LeadSource[]
   templates     MessageTemplate[]
+  recoveryRules RecoveryRule[]
   leads         Lead[]
   auditEvents   AuditEvent[]
   notifications NotificationOutbox[]
@@ -285,4 +286,27 @@ model MessageTemplate {
   @@unique([agencyId, name])
   @@index([agencyId])
   @@map("message_templates")
+}
+
+model RecoveryRule {
+  id                  String   @id @default(cuid())
+  agencyId            String
+  name                String
+  slaMinutes          Int      @default(5)
+  alertBeforeMinutes  Int      @default(3)
+  escalationTarget    String
+  maxRecoveryAttempts Int      @default(3)
+  // Optional quiet hours as 24 hour HH:MM strings, both set or both null.
+  quietHoursStart     String?
+  quietHoursEnd       String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  agency Agency @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+
+  @@unique([agencyId, id])
+  // Rule names are unique per agency, matching the API duplicate rule.
+  @@unique([agencyId, name])
+  @@index([agencyId])
+  @@map("recovery_rules")
 }

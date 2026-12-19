@@ -37,7 +37,8 @@ Working now:
 - Client locations for the signed in agency: `GET /api/clients` requires `clients:read` and `POST /api/clients` requires `clients:write`, so client viewers can do neither. Tenant scope comes from the session only, spoofed tenant and id fields are rejected, names are unique per agency with a 409 on duplicates, and creation is rate limited per agency user. The Agency Leads section lists saved clients with live lead counts, adds new ones with default owner, escalation target and response target, and picking a saved client in the manual lead form fills those defaults in.
 - Lead sources per client: `GET /api/lead-sources` requires `integrations:read` and `POST /api/lead-sources` plus `DELETE /api/lead-sources/:id` require `integrations:write`, which only agency admins hold because creation returns a live webhook credential. Each source binds one saved client location to one channel with its own API key, shown once at creation with only its SHA-256 hash stored. Webhook intake resolves an `lrk_` key by hash to the owning agency, client, owner, escalation target and response target on the server, so the payload only needs the lead name and enquiry. Payload routing that conflicts with the source is rejected with 400, unknown or revoked keys get a generic 401, revoking is idempotent, and each source has its own rate limit bucket. The Agency Leads section lists sources with key prefix, status and last lead time, shows a new key once with a copy button, and revokes keys. Routing defaults are a snapshot from the client at creation, so revoke and recreate a source to change them.
 - Message templates for the signed in agency: `GET /api/templates` requires `templates:read` (agency admin and operator) and `POST /api/templates` plus `DELETE /api/templates/:id` require `templates:write`, which only agency admins hold because template wording is what customers receive. A template may only use the approved facts `{{lead_name}}`, `{{client_name}}`, `{{option_one}}`, `{{option_two}}` and `{{callback_window}}`, must include the lead and client names, and unknown placeholders are rejected with 400 so wording cannot invent a price or a time. Human approval of the exact rendered text is fixed on the server and cannot be switched off from the payload, names are unique per agency with a 409 on duplicates, another agency template deletes as a generic 404, and changes are rate limited per agency user. The Agency Leads section lists templates with their facts, shows a clearly labelled sample preview while writing, and adds or deletes templates. Templates are stored in memory today and reset on server restart, like the rest of the live data.
-- Unit and integration tests for domain rules, workspace summaries, audit timeline, webhook intake, tenant isolation, the escalation sweep, the draft approval boundary, session auth, login, the inspector draft approval panel, the authenticated leads view, lead status actions, manual lead creation, the operator escalation sweep, the live proof report, client locations, lead sources, the automatic sweep interval runner and message templates.
+- Recovery rules for the signed in agency: `GET /api/rules` requires `rules:read` (agency admin and operator) and `POST /api/rules` plus `DELETE /api/rules/:id` require `rules:write`, which only agency admins hold because a rule sets the response standard and who receives the escalation. A rule names the response target in minutes, an early alert that must land before the deadline, the escalation target, the maximum recovery attempts (1 to 10) and optional quiet hours as a complete 24 hour start and end pair. Names are unique per agency with a 409 on duplicates, another agency rule deletes as a generic 404, spoofed tenant fields are rejected, and changes are rate limited per agency user. The Agency Leads section lists rules and adds or deletes them. Saved rules state the agency standard; each lead still uses the target saved on that lead until rules are applied at intake. Rules are stored in memory today and reset on server restart, like the rest of the live data.
+- Unit and integration tests for domain rules, workspace summaries, audit timeline, webhook intake, tenant isolation, the escalation sweep, the draft approval boundary, session auth, login, the inspector draft approval panel, the authenticated leads view, lead status actions, manual lead creation, the operator escalation sweep, the live proof report, client locations, lead sources, the automatic sweep interval runner, message templates and recovery rules.
 - CI for lint, typecheck, tests and production build.
 
 Demo data is clearly labelled. Metrics in the demo are sample data, not customer results.
@@ -155,12 +156,15 @@ src/
     api/lead-sources/[id]/route.ts   Revoke a lead source key
     api/templates/route.ts           Authenticated message templates
     api/templates/[id]/route.ts      Delete a message template
+    api/rules/route.ts               Authenticated recovery rules
+    api/rules/[id]/route.ts          Delete a recovery rule
     api/auth/login|logout|me        Login, logout and session identity routes
   components/
     CommandCenter.tsx                Interactive demo command center
     LoginForm.tsx                    Sign in, session check and sign out
     WorkspaceSections.tsx            Clients, rules, templates, proof, integrations, team
     TemplatesPanel.tsx               Agency templates with sample preview
+    RulesPanel.tsx                   Agency recovery rules
     ThemeToggle.tsx                  Light and dark theme toggle
   domain/
     types.ts                         Lead and metric types
@@ -174,6 +178,7 @@ src/
     clients.ts                       Client location types, parsing, form rules
     lead-sources.ts                  Lead source types, parsing, form rules
     templates.ts                     Template approved facts, parsing, form rules
+    recovery-rules.ts                Recovery rule types, parsing, form rules
   server/
     lead-repository.ts               Tenant scoped repository interface and demo store
     escalation-job.ts                Idempotent alert and escalation sweep
@@ -190,6 +195,8 @@ src/
     lead-source-repository.ts        Hashed key store, tenant scoped
     templates-api.ts                 Template list, create and delete
     template-repository.ts           Tenant scoped template store
+    rules-api.ts                     Recovery rule list, create and delete
+    rule-repository.ts               Tenant scoped recovery rule store
     login.ts                         Login, logout and identity boundary
     password.ts                      scrypt password hashing and verification
     email-dispatch.ts                Approved draft email queue boundary
