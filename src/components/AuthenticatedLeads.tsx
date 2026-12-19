@@ -1,0 +1,143 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import {
+  authenticatedLeadStatusLabel,
+  authenticatedLeadsState,
+  type AuthenticatedLeadsState,
+} from "../domain/authenticated-leads";
+import { parseApiErrorCode } from "../domain/login-form";
+
+/**
+ * Live agency leads from GET /api/leads. Scope comes from the verified
+ * session cookie on the server, never from this component. Signed out,
+ * not configured, forbidden, empty and error states are all shown
+ * honestly instead of falling back to demo data.
+ */
+export function AuthenticatedLeads() {
+  const [state, setState] = useState<AuthenticatedLeadsState>({ kind: "checking" });
+  const [now, setNow] = useState(() => Date.now());
+
+  const fetchLeads = useCallback(async (): Promise<AuthenticatedLeadsState> => {
+    try {
+      const response = await fetch("/api/leads", {
+        headers: { accept: "application/json" },
+        cache: "no-store",
+      });
+      const body: unknown = await response.json().catch(() => null);
+      return authenticatedLeadsState(response.status, body, parseApiErrorCode(body));
+    } catch {
+      return { kind: "error" };
+    }
+  }, []);
+
+  const load = useCallback(async () => {
+    setState({ kind: "checking" });
+    const next = await fetchLeads();
+    setNow(Date.now());
+    setState(next);
+  }, [fetchLeads]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function checkLeads() {
+      const next = await fetchLeads();
+      if (!cancelled) {
+        setNow(Date.now());
+        setState(next);
+      }
+    }
+    void checkLeads();
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchLeads]);
+
+  return (
+    <section className="workspace-card" id="agency-leads" aria-labelledby="agency-leads-heading">
+      <div className="workspace-head">
+        <div>
+          <p className="section-kicker">Agency Leads</p>
+          <h2 id="agency-leads-heading">Your live queue.</h2>
+          <p className="workspace-copy">
+            Leads received through your webhook for your signed in agency. This list never mixes
+            with the demo sample above.
+          </p>
+        </div>
+        <button type="button" className="text-action" onClick={() => void load()}>
+          Refresh
+        </button>
+      </div>
+
+      <div aria-live="polite">
+        {state.kind === "checking" ? (
+          <p className="workspace-copy" style={{ marginTop: 24 }}>Checking your session and loading leads.</p>
+        ) : null}
+        {state.kind === "signed_out" ? (
+          <p className="workspace-copy" style={{ marginTop: 24 }}>
+            Sign in to see your agency leads. <Link className="blue-link" href="/login">Sign in</Link>
+          </p>
+        ) : null}
+        {state.kind === "not_configured" ? (
+          <p className="workspace-copy" style={{ marginTop: 24 }}>
+            Sign in is not configured on this deployment yet, so live leads cannot be shown. The
+            demo workspace above stays open.
+          </p>
+        ) : null}
+        {state.kind === "forbidden" ? (
+          <p className="workspace-copy" style={{ marginTop: 24 }}>
+            Your role cannot read the agency lead list. Ask an agency admin for operator access.
+          </p>
+        ) : null}
+        {state.kind === "error" ? (
+          <p className="workspace-copy" style={{ marginTop: 24 }}>
+            Live leads could not be loaded. Check your connection, then refresh.
+          </p>
+        ) : null}
+        {state.kind === "ready" && state.leads.length === 0 ? (
+          <p className="workspace-copy" style={{ marginTop: 24 }}>
+            No leads yet for your agency. New webhook leads will appear here, waiting leads first.
+          </p>
+        ) : null}
+        {state.kind === "ready" && state.leads.length > 0 ? (
+          <div className="workspace-grid" style={{ marginTop: 24 }}>
+            {state.leads.map((lead) => (
+              <article className="workspace-item" key={lead.id}>
+                <h3>{lead.clientName}</h3>
+                <p>
+                  <strong>{lead.leadName}</strong>
+                  {lead.enquiry ? ` · ${lead.enquiry}` : ""}
+                </p>
+                <p>
+                  {lead.sourceLabel} · received{" "}
+                  {new Date(lead.receivedAt).toLocaleString([], {
+                    day: "numeric",
+                    month: "short",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </p>
+                <p>
+                  <span
+                    className="status-pill"
+                    data-tone={
+                      lead.status === "booked" || lead.status === "replied"
+                        ? "booked"
+                        : now >= lead.deadlineAt && lead.status === "awaiting_response"
+                          ? "breached"
+                          : "at_risk"
+                    }
+                  >
+                    {authenticatedLeadStatusLabel(lead, now)}
+                  </span>{" "}
+                  {lead.demo ? <span className="status-pill">Demo</span> : null}
+                </p>
+              </article>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}

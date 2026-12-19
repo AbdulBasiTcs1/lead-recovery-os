@@ -30,6 +30,7 @@ import {
 } from "../domain/draft-panel";
 import { DraftError } from "../domain/drafting";
 import { ThemeToggle } from "./ThemeToggle";
+import { AuthenticatedLeads } from "./AuthenticatedLeads";
 import { WorkspaceSections } from "./WorkspaceSections";
 
 type QueueFilter = "all" | "at_risk" | "breached" | "replied";
@@ -634,6 +635,8 @@ export function CommandCenter() {
             </article>
           </section>
         </div>
+
+        <AuthenticatedLeads />
 
         <WorkspaceSections leads={leads} now={now} />
       </main>
