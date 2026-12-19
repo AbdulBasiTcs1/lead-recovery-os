@@ -76,6 +76,7 @@ enum AgencyAuditAction {
   template_deleted
   recovery_rule_created
   recovery_rule_deleted
+  workspace_created
 }
 
 enum NotificationKind {
@@ -116,11 +117,12 @@ model Agency {
 }
 
 model User {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  name      String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   memberships Membership[]
 

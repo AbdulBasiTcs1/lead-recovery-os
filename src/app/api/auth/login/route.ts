@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { configuredUsers, handleLogin } from "../../../../server/login";
 import { FixedWindowRateLimiter } from "../../../../server/rate-limit";
 import { configuredSessionSecret } from "../../../../server/session";
+import { userRepository } from "../../../../server/user-repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,9 +29,12 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
+  // Operator configured users plus users registered through signup.
+  // Signup emails can never shadow a configured user.
+  const allUsers = [...(configuredUsers() ?? []), ...(await userRepository.list())];
   const result = await handleLogin({
     body,
-    users: configuredUsers(),
+    users: allUsers.length > 0 ? allUsers : null,
     sessionSecret: configuredSessionSecret(),
     rateLimiter: loginRateLimiter,
     clientAddress:

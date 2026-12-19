@@ -40,6 +40,11 @@ const usersSchema = z.array(userSchema).max(200);
 
 export type ConfiguredUser = z.infer<typeof userSchema>;
 
+/** Any user the login boundary can verify: configured or registered. */
+export type LoginUser = Omit<ConfiguredUser, "clientIds"> & {
+  readonly clientIds: readonly string[];
+};
+
 /** Parses configured users, returning null when unset or invalid. */
 export function configuredUsers(
   env: Readonly<Record<string, string | undefined>> = process.env,
@@ -104,7 +109,7 @@ function failure(status: number, code: string, message: string): LoginResult {
 
 export async function handleLogin(input: {
   readonly body: unknown;
-  readonly users: readonly ConfiguredUser[] | null;
+  readonly users: readonly LoginUser[] | null;
   readonly sessionSecret: string | undefined;
   readonly rateLimiter: FixedWindowRateLimiter;
   readonly clientAddress: string;

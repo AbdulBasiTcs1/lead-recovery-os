@@ -23,6 +23,7 @@ export const AUDIT_ACTIONS = [
   "template_deleted",
   "recovery_rule_created",
   "recovery_rule_deleted",
+  "workspace_created",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
@@ -33,6 +34,7 @@ export const AUDIT_SUBJECT_TYPES = [
   "lead_source",
   "template",
   "recovery_rule",
+  "agency",
 ] as const;
 
 export type AuditSubjectType = (typeof AUDIT_SUBJECT_TYPES)[number];
@@ -67,6 +69,7 @@ const ACTION_LABELS: Readonly<Record<AuditAction, string>> = {
   template_deleted: "Message template deleted",
   recovery_rule_created: "Recovery rule added",
   recovery_rule_deleted: "Recovery rule deleted",
+  workspace_created: "Workspace created",
 };
 
 export function auditActionLabel(action: AuditAction): string {

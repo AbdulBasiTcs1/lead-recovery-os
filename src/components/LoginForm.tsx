@@ -13,6 +13,12 @@ import {
   validateLoginForm,
 } from "../domain/login-form";
 import type { LoginFormErrors, SessionIdentity } from "../domain/login-form";
+import {
+  hasSignupFormErrors,
+  signupErrorMessage,
+  validateSignupForm,
+} from "../domain/signup-form";
+import type { SignupFormErrors } from "../domain/signup-form";
 
 type ViewState =
   | { readonly kind: "checking" }
@@ -27,6 +33,9 @@ export function LoginForm() {
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [mode, setMode] = useState<"sign_in" | "create">("sign_in");
+  const [agencyName, setAgencyName] = useState("");
+  const [signupErrors, setSignupErrors] = useState<SignupFormErrors>({});
 
   useEffect(() => {
     let cancelled = false;
@@ -56,6 +65,41 @@ export function LoginForm() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting) return;
+    if (mode === "create") {
+      const errors = validateSignupForm(agencyName, email, password);
+      setSignupErrors(errors);
+      setFormError(null);
+      if (hasSignupFormErrors(errors)) return;
+      setSubmitting(true);
+      try {
+        const response = await fetch("/api/auth/signup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({ agencyName: agencyName.trim(), email: email.trim(), password }),
+        });
+        const body: unknown = await response.json().catch(() => null);
+        const identity = response.ok ? parseSessionIdentity(body) : null;
+        if (identity) {
+          setPassword("");
+          setView({ kind: "signed_in", identity });
+          return;
+        }
+        const retryAfter = Number(response.headers.get("Retry-After"));
+        setFormError(
+          signupErrorMessage(
+            response.status,
+            parseApiErrorCode(body),
+            Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null,
+          ),
+        );
+      } catch {
+        setFormError(signupErrorMessage(0, null, null));
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
     const errors = validateLoginForm(email, password);
     setFieldErrors(errors);
     setFormError(null);
@@ -149,6 +193,27 @@ export function LoginForm() {
 
   return (
     <form className="login-card" onSubmit={handleSubmit} noValidate>
+      {mode === "create" ? (
+        <div className="login-field">
+          <label htmlFor="signup-agency">Agency name</label>
+          <input
+            id="signup-agency"
+            name="agencyName"
+            type="text"
+            autoComplete="organization"
+            value={agencyName}
+            onChange={(event) => setAgencyName(event.target.value)}
+            aria-invalid={signupErrors.agencyName !== undefined}
+            aria-describedby={signupErrors.agencyName ? "signup-agency-error" : undefined}
+            placeholder="Bright Growth Agency"
+          />
+          {signupErrors.agencyName ? (
+            <p className="login-field-error" id="signup-agency-error">
+              {signupErrors.agencyName}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       <div className="login-field">
         <label htmlFor="login-email">Email</label>
         <input
@@ -160,13 +225,17 @@ export function LoginForm() {
           spellCheck={false}
           value={email}
           onChange={(event) => setEmail(event.target.value)}
-          aria-invalid={fieldErrors.email !== undefined}
-          aria-describedby={fieldErrors.email ? "login-email-error" : undefined}
+          aria-invalid={(mode === "create" ? signupErrors.email : fieldErrors.email) !== undefined}
+          aria-describedby={
+            (mode === "create" ? signupErrors.email : fieldErrors.email)
+              ? "login-email-error"
+              : undefined
+          }
           placeholder="you@agency.example"
         />
-        {fieldErrors.email ? (
+        {(mode === "create" ? signupErrors.email : fieldErrors.email) ? (
           <p className="login-field-error" id="login-email-error">
-            {fieldErrors.email}
+            {mode === "create" ? signupErrors.email : fieldErrors.email}
           </p>
         ) : null}
       </div>
@@ -177,16 +246,22 @@ export function LoginForm() {
           id="login-password"
           name="password"
           type="password"
-          autoComplete="current-password"
+          autoComplete={mode === "create" ? "new-password" : "current-password"}
           value={password}
           onChange={(event) => setPassword(event.target.value)}
-          aria-invalid={fieldErrors.password !== undefined}
-          aria-describedby={fieldErrors.password ? "login-password-error" : undefined}
-          placeholder="Your password"
+          aria-invalid={
+            (mode === "create" ? signupErrors.password : fieldErrors.password) !== undefined
+          }
+          aria-describedby={
+            (mode === "create" ? signupErrors.password : fieldErrors.password)
+              ? "login-password-error"
+              : undefined
+          }
+          placeholder={mode === "create" ? "At least 12 characters" : "Your password"}
         />
-        {fieldErrors.password ? (
+        {(mode === "create" ? signupErrors.password : fieldErrors.password) ? (
           <p className="login-field-error" id="login-password-error">
-            {fieldErrors.password}
+            {mode === "create" ? signupErrors.password : fieldErrors.password}
           </p>
         ) : null}
       </div>
@@ -198,12 +273,31 @@ export function LoginForm() {
       ) : null}
 
       <button type="submit" className="login-submit" disabled={submitting}>
-        {submitting ? "Signing in." : "Sign in"}
+        {mode === "create"
+          ? submitting
+            ? "Creating your workspace."
+            : "Create workspace"
+          : submitting
+            ? "Signing in."
+            : "Sign in"}
+      </button>
+      <button
+        type="button"
+        className="login-secondary"
+        onClick={() => {
+          setMode(mode === "create" ? "sign_in" : "create");
+          setFormError(null);
+          setFieldErrors({});
+          setSignupErrors({});
+        }}
+      >
+        {mode === "create" ? "Already have an account? Sign in" : "New here? Create a workspace"}
       </button>
 
       <p className="login-note">
-        Accounts are set up by the workspace operator. There is no public signup yet. The demo workspace stays open
-        without an account.
+        {mode === "create"
+          ? "Creating a workspace makes you its agency admin. There is no email verification or password reset yet, and workspace data on this deployment resets when the server restarts."
+          : "Operator configured accounts and created workspaces both sign in here. The demo workspace stays open without an account."}
       </p>
       <Link className="login-demo-link" href="/">
         Open the demo workspace <span aria-hidden="true">→</span>
