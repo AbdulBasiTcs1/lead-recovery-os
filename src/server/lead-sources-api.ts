@@ -8,6 +8,11 @@ import {
   type StoredLeadSource,
 } from "./lead-source-repository";
 import type { FixedWindowRateLimiter } from "./rate-limit";
+import {
+  auditActorFromContext,
+  recordAuditEvent,
+  type AuditRepository,
+} from "./audit-repository";
 import { requireSession } from "./session";
 
 export interface LeadSourcesApiResult {
@@ -118,6 +123,7 @@ export async function handleCreateLeadSource(
     readonly rateLimiter?: FixedWindowRateLimiter;
     readonly createId?: () => string;
     readonly generateKey?: () => string;
+    readonly audit?: AuditRepository;
   },
 ): Promise<LeadSourcesApiResult> {
   const guard = requireSession(input.cookieHeader, input.sessionSecret, "integrations:write", input.nowSeconds);
@@ -178,6 +184,17 @@ export async function handleCreateLeadSource(
       "An active lead source with that name already exists for this client.",
     );
   }
+  await recordAuditEvent(input.audit, {
+    agencyId: guard.context.agencyId,
+    action: "lead_source_created",
+    ...auditActorFromContext(guard.context),
+    subjectType: "lead_source",
+    subjectId: created.id,
+    subjectLabel: `${created.name} for ${created.clientName}`,
+    // Only the short key prefix is recorded, never the key itself.
+    detail: `Lead source created with key prefix ${created.keyPrefix}. The full key was shown once.`,
+    createdAt: nowMs,
+  });
   return { status: 201, body: { ok: true, source: created, apiKey } };
 }
 
@@ -196,6 +213,7 @@ export async function handleRevokeLeadSource(
     readonly nowSeconds?: number;
     readonly nowMs?: number;
     readonly rateLimiter?: FixedWindowRateLimiter;
+    readonly audit?: AuditRepository;
   },
 ): Promise<LeadSourcesApiResult> {
   const guard = requireSession(input.cookieHeader, input.sessionSecret, "integrations:write", input.nowSeconds);
@@ -213,6 +231,19 @@ export async function handleRevokeLeadSource(
   const revoked = await repository.revoke(guard.context.agencyId, input.id, nowMs);
   if (revoked === null) {
     return error(404, "lead_source_not_found", "That lead source no longer exists for your agency.");
+  }
+  // Revoking an already revoked source is a no-op and records nothing.
+  if (revoked.revokedAt === nowMs) {
+    await recordAuditEvent(input.audit, {
+      agencyId: guard.context.agencyId,
+      action: "lead_source_revoked",
+      ...auditActorFromContext(guard.context),
+      subjectType: "lead_source",
+      subjectId: revoked.id,
+      subjectLabel: `${revoked.name} for ${revoked.clientName}`,
+      detail: `Lead source key revoked. Key prefix ${revoked.keyPrefix}.`,
+      createdAt: nowMs,
+    });
   }
   return { status: 200, body: { ok: true, source: revoked } };
 }

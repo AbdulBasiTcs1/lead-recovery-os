@@ -2,6 +2,11 @@ import { z } from "zod";
 import type { ClientLocation } from "../domain/clients";
 import { clientIdForName } from "../domain/seed";
 import type { ClientRepository } from "./client-repository";
+import {
+  auditActorFromContext,
+  recordAuditEvent,
+  type AuditRepository,
+} from "./audit-repository";
 import type { FixedWindowRateLimiter } from "./rate-limit";
 import { requireSession } from "./session";
 
@@ -90,6 +95,7 @@ export async function handleCreateClient(
     readonly nowSeconds?: number;
     readonly nowMs?: number;
     readonly rateLimiter?: FixedWindowRateLimiter;
+    readonly audit?: AuditRepository;
   },
 ): Promise<ClientsApiResult> {
   const guard = requireSession(input.cookieHeader, input.sessionSecret, "clients:write", input.nowSeconds);
@@ -131,5 +137,15 @@ export async function handleCreateClient(
   if (created === null) {
     return error(409, "client_exists", "A client location with that name already exists for your agency.");
   }
+  await recordAuditEvent(input.audit, {
+    agencyId: guard.context.agencyId,
+    action: "client_created",
+    ...auditActorFromContext(guard.context),
+    subjectType: "client",
+    subjectId: created.id,
+    subjectLabel: created.name,
+    detail: `Client location added. Default owner ${created.defaultOwner}, response target ${created.slaMinutes} minutes.`,
+    createdAt: nowMs,
+  });
   return { status: 201, body: { ok: true, client: created } };
 }

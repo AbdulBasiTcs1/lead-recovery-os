@@ -63,6 +63,21 @@ enum AuditEventType {
   lead_opted_out
 }
 
+enum AgencyAuditAction {
+  lead_created_manual
+  lead_created_webhook
+  lead_status_changed
+  sweep_alert_queued
+  lead_escalated
+  client_created
+  lead_source_created
+  lead_source_revoked
+  template_created
+  template_deleted
+  recovery_rule_created
+  recovery_rule_deleted
+}
+
 enum NotificationKind {
   owner_alert
   escalation_alert
@@ -93,6 +108,7 @@ model Agency {
   recoveryRules RecoveryRule[]
   leads         Lead[]
   auditEvents   AuditEvent[]
+  agencyAuditEvents AgencyAuditEvent[]
   notifications NotificationOutbox[]
   idempotency   IdempotencyKey[]
 
@@ -316,4 +332,28 @@ model RecoveryRule {
   @@unique([agencyId, name])
   @@index([agencyId])
   @@map("recovery_rules")
+}
+
+// Agency wide audit log for signed in actions, webhook intake and
+// sweep alerts and escalations. Separate from the per lead AuditEvent
+// timeline because subjects include clients, lead sources, templates
+// and recovery rules. Key material is never stored, only a short key
+// prefix inside detail at most. Append only in the app boundary.
+model AgencyAuditEvent {
+  id           String            @id @default(cuid())
+  agencyId     String
+  action       AgencyAuditAction
+  actorUserId  String?
+  actorRole    String?
+  actorLabel   String
+  subjectType  String
+  subjectId    String
+  subjectLabel String
+  detail       String
+  createdAt    DateTime          @default(now())
+
+  agency Agency @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+
+  @@index([agencyId, createdAt])
+  @@map("agency_audit_events")
 }

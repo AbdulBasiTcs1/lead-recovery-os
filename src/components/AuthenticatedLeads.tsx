@@ -57,6 +57,7 @@ import {
   type QueuedAlert,
   type SweepSchedule,
 } from "../domain/sweep-panel";
+import { AuditPanel } from "./AuditPanel";
 import { RulesPanel } from "./RulesPanel";
 import { TemplatesPanel } from "./TemplatesPanel";
 
@@ -781,6 +782,7 @@ export function AuthenticatedLeads() {
         ) : null}
         {state.kind === "ready" ? <RulesPanel /> : null}
         {state.kind === "ready" ? <TemplatesPanel /> : null}
+        {state.kind === "ready" ? <AuditPanel /> : null}
         {state.kind === "ready" ? (
           <form
             className="manual-lead-form"

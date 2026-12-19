@@ -12,6 +12,11 @@ import {
 } from "./lead-source-repository";
 import type { FixedWindowRateLimiter } from "./rate-limit";
 import type { RuleRepository } from "./rule-repository";
+import {
+  recordAuditEvent,
+  WEBHOOK_ACTOR,
+  type AuditRepository,
+} from "./audit-repository";
 
 const NO_CONTROL_CHARACTERS = /^[^\u0000-\u001f\u007f]*$/;
 
@@ -92,6 +97,7 @@ export interface WebhookRequestInput {
    * lead source response target and escalation target.
    */
   readonly rules?: RuleRepository | undefined;
+  readonly audit?: AuditRepository | undefined;
 }
 
 function errorResult(status: number, code: string, message: string, details?: unknown): WebhookResult {
@@ -336,6 +342,20 @@ export async function handleLeadWebhook(
   };
 
   const created = await repository.create(lead, idempotencyKey);
+  if (created.id === lead.id) {
+    await recordAuditEvent(input.audit, {
+      agencyId: routing.agencyId,
+      action: "lead_created_webhook",
+      ...WEBHOOK_ACTOR,
+      subjectType: "lead",
+      subjectId: created.id,
+      subjectLabel: `${created.leadName} at ${created.clientName}`,
+      detail: source
+        ? `Webhook lead received through lead source ${source.name}. Owner ${created.owner}.`
+        : `Webhook lead received. Owner ${created.owner}.`,
+      createdAt: now,
+    });
+  }
   await markSourceUsed(input.leadSources, source, now);
   return {
     status: created.id === lead.id ? 201 : 200,

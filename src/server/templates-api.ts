@@ -6,6 +6,11 @@ import {
   type AgencyTemplate,
 } from "../domain/templates";
 import type { FixedWindowRateLimiter } from "./rate-limit";
+import {
+  auditActorFromContext,
+  recordAuditEvent,
+  type AuditRepository,
+} from "./audit-repository";
 import { requireSession } from "./session";
 import type { TemplateRepository } from "./template-repository";
 
@@ -92,6 +97,7 @@ export async function handleCreateTemplate(
     readonly nowMs?: number;
     readonly rateLimiter?: FixedWindowRateLimiter;
     readonly createId?: () => string;
+    readonly audit?: AuditRepository;
   },
 ): Promise<TemplatesApiResult> {
   const guard = requireSession(input.cookieHeader, input.sessionSecret, "templates:write", input.nowSeconds);
@@ -131,6 +137,16 @@ export async function handleCreateTemplate(
   if (created === null) {
     return error(409, "template_exists", "A template with that name already exists for your agency.");
   }
+  await recordAuditEvent(input.audit, {
+    agencyId: guard.context.agencyId,
+    action: "template_created",
+    ...auditActorFromContext(guard.context),
+    subjectType: "template",
+    subjectId: created.id,
+    subjectLabel: created.name,
+    detail: `Message template added for channel ${created.channel}. Human approval of the exact text is required.`,
+    createdAt: nowMs,
+  });
   return { status: 201, body: { ok: true, template: created } };
 }
 
@@ -147,6 +163,7 @@ export async function handleDeleteTemplate(
     readonly nowSeconds?: number;
     readonly nowMs?: number;
     readonly rateLimiter?: FixedWindowRateLimiter;
+    readonly audit?: AuditRepository;
   },
 ): Promise<TemplatesApiResult> {
   const guard = requireSession(input.cookieHeader, input.sessionSecret, "templates:write", input.nowSeconds);
@@ -167,5 +184,15 @@ export async function handleDeleteTemplate(
 
   const deleted = await repository.delete(guard.context.agencyId, input.id);
   if (deleted === null) return error(404, "template_not_found", "Template not found.");
+  await recordAuditEvent(input.audit, {
+    agencyId: guard.context.agencyId,
+    action: "template_deleted",
+    ...auditActorFromContext(guard.context),
+    subjectType: "template",
+    subjectId: deleted.id,
+    subjectLabel: deleted.name,
+    detail: "Message template deleted.",
+    createdAt: input.nowMs ?? Date.now(),
+  });
   return { status: 200, body: { ok: true, template: deleted } };
 }

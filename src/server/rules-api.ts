@@ -5,6 +5,11 @@ import {
   type AgencyRecoveryRule,
 } from "../domain/recovery-rules";
 import type { FixedWindowRateLimiter } from "./rate-limit";
+import {
+  auditActorFromContext,
+  recordAuditEvent,
+  type AuditRepository,
+} from "./audit-repository";
 import type { RuleRepository } from "./rule-repository";
 import { requireSession } from "./session";
 
@@ -94,6 +99,7 @@ export async function handleCreateRule(
     readonly nowMs?: number;
     readonly rateLimiter?: FixedWindowRateLimiter;
     readonly createId?: () => string;
+    readonly audit?: AuditRepository;
   },
 ): Promise<RulesApiResult> {
   const guard = requireSession(input.cookieHeader, input.sessionSecret, "rules:write", input.nowSeconds);
@@ -137,6 +143,18 @@ export async function handleCreateRule(
   if (created === null) {
     return error(409, "rule_exists", "A recovery rule with that name already exists for your agency.");
   }
+  await recordAuditEvent(input.audit, {
+    agencyId: guard.context.agencyId,
+    action: "recovery_rule_created",
+    ...auditActorFromContext(guard.context),
+    subjectType: "recovery_rule",
+    subjectId: created.id,
+    subjectLabel: created.name,
+    detail: created.isDefault
+      ? `Recovery rule added as the default for new leads. Response target ${created.slaMinutes} minutes, escalates to ${created.escalationTarget}.`
+      : `Recovery rule added. Response target ${created.slaMinutes} minutes, escalates to ${created.escalationTarget}.`,
+    createdAt: nowMs,
+  });
   return { status: 201, body: { ok: true, rule: created } };
 }
 
@@ -153,6 +171,7 @@ export async function handleDeleteRule(
     readonly nowSeconds?: number;
     readonly nowMs?: number;
     readonly rateLimiter?: FixedWindowRateLimiter;
+    readonly audit?: AuditRepository;
   },
 ): Promise<RulesApiResult> {
   const guard = requireSession(input.cookieHeader, input.sessionSecret, "rules:write", input.nowSeconds);
@@ -173,5 +192,15 @@ export async function handleDeleteRule(
 
   const deleted = await repository.delete(guard.context.agencyId, input.id);
   if (deleted === null) return error(404, "rule_not_found", "Recovery rule not found.");
+  await recordAuditEvent(input.audit, {
+    agencyId: guard.context.agencyId,
+    action: "recovery_rule_deleted",
+    ...auditActorFromContext(guard.context),
+    subjectType: "recovery_rule",
+    subjectId: deleted.id,
+    subjectLabel: deleted.name,
+    detail: "Recovery rule deleted.",
+    createdAt: input.nowMs ?? Date.now(),
+  });
   return { status: 200, body: { ok: true, rule: deleted } };
 }

@@ -38,7 +38,8 @@ Working now:
 - Lead sources per client: `GET /api/lead-sources` requires `integrations:read` and `POST /api/lead-sources` plus `DELETE /api/lead-sources/:id` require `integrations:write`, which only agency admins hold because creation returns a live webhook credential. Each source binds one saved client location to one channel with its own API key, shown once at creation with only its SHA-256 hash stored. Webhook intake resolves an `lrk_` key by hash to the owning agency, client, owner, escalation target and response target on the server, so the payload only needs the lead name and enquiry. Payload routing that conflicts with the source is rejected with 400, unknown or revoked keys get a generic 401, revoking is idempotent, and each source has its own rate limit bucket. The Agency Leads section lists sources with key prefix, status and last lead time, shows a new key once with a copy button, and revokes keys. Routing defaults are a snapshot from the client at creation, so revoke and recreate a source to change them.
 - Message templates for the signed in agency: `GET /api/templates` requires `templates:read` (agency admin and operator) and `POST /api/templates` plus `DELETE /api/templates/:id` require `templates:write`, which only agency admins hold because template wording is what customers receive. A template may only use the approved facts `{{lead_name}}`, `{{client_name}}`, `{{option_one}}`, `{{option_two}}` and `{{callback_window}}`, must include the lead and client names, and unknown placeholders are rejected with 400 so wording cannot invent a price or a time. Human approval of the exact rendered text is fixed on the server and cannot be switched off from the payload, names are unique per agency with a 409 on duplicates, another agency template deletes as a generic 404, and changes are rate limited per agency user. The Agency Leads section lists templates with their facts, shows a clearly labelled sample preview while writing, and adds or deletes templates. Templates are stored in memory today and reset on server restart, like the rest of the live data.
 - Recovery rules for the signed in agency: `GET /api/rules` requires `rules:read` (agency admin and operator) and `POST /api/rules` plus `DELETE /api/rules/:id` require `rules:write`, which only agency admins hold because a rule sets the response standard and who receives the escalation. A rule names the response target in minutes, an early alert that must land before the deadline, the escalation target, the maximum recovery attempts (1 to 10) and optional quiet hours as a complete 24 hour start and end pair. Names are unique per agency with a 409 on duplicates, another agency rule deletes as a generic 404, spoofed tenant fields are rejected, and changes are rate limited per agency user. The Agency Leads section lists rules and adds or deletes them. One rule can be marked as the default for new leads: creating a new default demotes the previous one in the same agency only. New manual and webhook leads snapshot the default rule response target, alert window, escalation target and attempt cap at intake, and the rule wins over payload or lead source target and escalation values. The lead card shows the rule name it arrived under, and later rule changes never rewrite existing leads. The escalation sweep alerts the owner inside the snapshot alert window, and an alert window of 0 means no early alert. Without a default rule, intake values stand with a 3 minute early alert window. Rules are stored in memory today and reset on server restart, like the rest of the live data.
-- Unit and integration tests for domain rules, workspace summaries, audit timeline, webhook intake, tenant isolation, the escalation sweep, the draft approval boundary, session auth, login, the inspector draft approval panel, the authenticated leads view, lead status actions, manual lead creation, the operator escalation sweep, the live proof report, client locations, lead sources, the automatic sweep interval runner, message templates, recovery rules and default rule intake snapshots.
+- Live audit log for the signed in agency: `GET /api/audit` requires `audit:read` (agency admin and operator, client viewer 403, no session 401, no secret 503), returns only the session agency events newest first, capped at 100 by default with an optional `limit` from 1 to 200 and any other query parameter rejected with 400. Events are recorded after manual lead creation, webhook lead creation, lead status changes, sweep owner alerts queued and lead escalations, client creation, lead source creation and key revocation, template creation and deletion, and recovery rule creation and deletion. The actor is the session user id and role, or webhook or system sweep. Key material is never recorded, only the short key prefix. Recording never breaks the primary action. The Agency Leads section shows an Audit log panel with a refresh button. Events are append only in memory today and reset on server restart, like the rest of the live data. The Prisma schema carries an `AgencyAuditEvent` model and migration for the same shape, not wired to a live database yet.
+- Unit and integration tests for domain rules, workspace summaries, audit timeline, webhook intake, tenant isolation, the escalation sweep, the draft approval boundary, session auth, login, the inspector draft approval panel, the authenticated leads view, lead status actions, manual lead creation, the operator escalation sweep, the live proof report, client locations, lead sources, the automatic sweep interval runner, message templates, recovery rules, default rule intake snapshots and the live audit log.
 - CI for lint, typecheck, tests and production build.
 
 Demo data is clearly labelled. Metrics in the demo are sample data, not customer results.
@@ -158,6 +159,7 @@ src/
     api/templates/[id]/route.ts      Delete a message template
     api/rules/route.ts               Authenticated recovery rules
     api/rules/[id]/route.ts          Delete a recovery rule
+    api/audit/route.ts               Live audit log for the session agency
     api/auth/login|logout|me        Login, logout and session identity routes
   components/
     CommandCenter.tsx                Interactive demo command center
@@ -165,6 +167,7 @@ src/
     WorkspaceSections.tsx            Clients, rules, templates, proof, integrations, team
     TemplatesPanel.tsx               Agency templates with sample preview
     RulesPanel.tsx                   Agency recovery rules
+    AuditPanel.tsx                   Live audit log panel
     ThemeToggle.tsx                  Light and dark theme toggle
   domain/
     types.ts                         Lead and metric types
@@ -179,6 +182,7 @@ src/
     lead-sources.ts                  Lead source types, parsing, form rules
     templates.ts                     Template approved facts, parsing, form rules
     recovery-rules.ts                Recovery rule types, parsing, form rules
+    audit-log.ts                     Agency audit event types, labels, parsing
   server/
     lead-repository.ts               Tenant scoped repository interface and demo store
     escalation-job.ts                Idempotent alert and escalation sweep
@@ -197,6 +201,8 @@ src/
     template-repository.ts           Tenant scoped template store
     rules-api.ts                     Recovery rule list, create and delete
     rule-repository.ts               Tenant scoped recovery rule store
+    audit-repository.ts              Append only tenant scoped audit store
+    audit-api.ts                     Audit log list with limit validation
     login.ts                         Login, logout and identity boundary
     password.ts                      scrypt password hashing and verification
     email-dispatch.ts                Approved draft email queue boundary

@@ -5,6 +5,11 @@ import { clientIdForName } from "../domain/seed";
 import { canAccessLead, scopeLeadsToTenant } from "../domain/tenancy";
 import type { Lead, LeadStatus } from "../domain/types";
 import type { LeadRepository } from "./lead-repository";
+import {
+  auditActorFromContext,
+  recordAuditEvent,
+  type AuditRepository,
+} from "./audit-repository";
 import type { RuleRepository } from "./rule-repository";
 import type { FixedWindowRateLimiter } from "./rate-limit";
 import { requireSession } from "./session";
@@ -104,6 +109,7 @@ export async function handleUpdateLeadStatus(
     readonly nowSeconds?: number;
     readonly nowMs?: number;
     readonly rateLimiter?: FixedWindowRateLimiter;
+    readonly audit?: AuditRepository;
   },
 ): Promise<LeadUpdateApiResult> {
   const guard = requireSession(
@@ -160,11 +166,22 @@ export async function handleUpdateLeadStatus(
     );
   }
 
-  const updated = transitionLead(existing, nextStatus, input.nowMs ?? Date.now());
+  const nowMs = input.nowMs ?? Date.now();
+  const updated = transitionLead(existing, nextStatus, nowMs);
   const saved = await repository.update(guard.context.agencyId, updated);
   if (saved === null) {
     return updateError(404, "lead_not_found", "Lead not found.");
   }
+  await recordAuditEvent(input.audit, {
+    agencyId: guard.context.agencyId,
+    action: "lead_status_changed",
+    ...auditActorFromContext(guard.context),
+    subjectType: "lead",
+    subjectId: saved.id,
+    subjectLabel: `${saved.leadName} at ${saved.clientName}`,
+    detail: `Status changed from ${existing.status.replaceAll("_", " ")} to ${nextStatus.replaceAll("_", " ")}.`,
+    createdAt: nowMs,
+  });
   return { status: 200, body: { ok: true, lead: saved } };
 }
 
@@ -239,6 +256,7 @@ export async function handleCreateLead(
     readonly rateLimiter?: FixedWindowRateLimiter;
     /** Agency recovery rules. The default rule, if any, is snapshotted onto the lead. */
     readonly rules?: RuleRepository;
+    readonly audit?: AuditRepository;
   },
 ): Promise<LeadCreateApiResult> {
   const guard = requireSession(
@@ -335,6 +353,18 @@ export async function handleCreateLead(
   };
 
   const created = await repository.create(lead, idempotencyKey);
+  if (created.id === lead.id) {
+    await recordAuditEvent(input.audit, {
+      agencyId,
+      action: "lead_created_manual",
+      ...auditActorFromContext(guard.context),
+      subjectType: "lead",
+      subjectId: created.id,
+      subjectLabel: `${created.leadName} at ${created.clientName}`,
+      detail: `Manual lead added. Owner ${created.owner}, response target ${snapshot.slaMinutes} minutes.`,
+      createdAt: nowMs,
+    });
+  }
   return {
     status: created.id === lead.id ? 201 : 200,
     body: { ok: true, duplicate: created.id !== lead.id, lead: created },

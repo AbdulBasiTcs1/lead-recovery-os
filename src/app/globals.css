@@ -1723,6 +1723,49 @@ html[data-theme="dark"] .client-initials {
   }
 }
 
+.audit-events {
+  display: grid;
+  gap: 0;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.audit-events li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+  border-top: 1px solid var(--hairline-soft);
+}
+
+.audit-events li div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.audit-events li span {
+  color: var(--muted);
+}
+
+.audit-events time {
+  flex: none;
+  color: var(--muted);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+@media (max-width: 820px) {
+  .audit-events li {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+}
+
 .source-key-box {
   margin-top: 20px;
   padding: 18px;

@@ -7,6 +7,11 @@ import {
 import type { Lead } from "../domain/types";
 import type { LeadRepository } from "./lead-repository";
 import type { NotificationIntent, NotificationOutbox } from "./notifications";
+import {
+  recordAuditEvent,
+  SWEEP_ACTOR,
+  type AuditRepository,
+} from "./audit-repository";
 
 export interface EscalationSweepResult {
   readonly agencyId: string;
@@ -31,6 +36,7 @@ export async function runEscalationSweep(
   outbox: NotificationOutbox,
   agencyId: string,
   now: number,
+  audit?: AuditRepository,
 ): Promise<EscalationSweepResult> {
   const leads = await repository.list(agencyId);
   const alertedLeadIds: string[] = [];
@@ -62,6 +68,16 @@ export async function runEscalationSweep(
         detail: `${current.owner} alerted before the response deadline.`,
         at: now,
       });
+      await recordAuditEvent(audit, {
+        agencyId,
+        action: "sweep_alert_queued",
+        ...SWEEP_ACTOR,
+        subjectType: "lead",
+        subjectId: current.id,
+        subjectLabel: `${current.leadName} at ${current.clientName}`,
+        detail: `Owner alert queued for ${current.owner} before the response deadline. Queued is not sent.`,
+        createdAt: now,
+      });
       notifications.push(
         await outbox.enqueue({
           id: `ntf-owner-alert-${current.id}`,
@@ -89,6 +105,16 @@ export async function runEscalationSweep(
         actor: "System",
         detail: `Escalated to ${decision.target}. ${decision.reason}`,
         at: now,
+      });
+      await recordAuditEvent(audit, {
+        agencyId,
+        action: "lead_escalated",
+        ...SWEEP_ACTOR,
+        subjectType: "lead",
+        subjectId: current.id,
+        subjectLabel: `${current.leadName} at ${current.clientName}`,
+        detail: `Escalated to ${decision.target} after the response deadline. Escalation alert queued, not sent.`,
+        createdAt: now,
       });
       notifications.push(
         await outbox.enqueue({
