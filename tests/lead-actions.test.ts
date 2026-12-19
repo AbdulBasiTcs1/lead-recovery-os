@@ -37,6 +37,9 @@ function lead(id: string, agencyId: string, status: LeadStatus = "awaiting_respo
     respondedAt: status === "replied" || status === "booked" ? NOW_MS - 30_000 : null,
     bookedAt: status === "booked" ? NOW_MS - 30_000 : null,
     sequenceStep: 0,
+    recoveryRuleName: null,
+    alertBeforeMinutes: 3,
+    maxRecoveryAttempts: null,
     messageDraft: "",
     demo: false,
   };

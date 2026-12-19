@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { leadRepository } from "../../../server/lead-repository";
+import { ruleRepository } from "../../../server/rule-repository";
 import { handleCreateLead, handleListLeads } from "../../../server/leads-api";
 import { FixedWindowRateLimiter } from "../../../server/rate-limit";
 import { configuredSessionSecret } from "../../../server/session";
@@ -55,6 +56,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     sessionSecret: configuredSessionSecret(),
     idempotencyKey: request.headers.get("idempotency-key"),
     rateLimiter: createRateLimiter,
+    rules: ruleRepository,
   });
 
   const headers: Record<string, string> = { "Cache-Control": "no-store" };

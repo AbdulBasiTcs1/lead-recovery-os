@@ -3,8 +3,10 @@
  * leads. A rule names the response target, when to alert before the
  * deadline, who receives the escalation, how many recovery attempts are
  * allowed, and optional quiet hours when recovery messages must wait.
- * Rules are saved per agency. Leads still carry the target saved on the
- * lead itself until rules are applied at intake, and the panel says so.
+ * Rules are saved per agency. At most one rule per agency is the
+ * default: new manual and webhook leads snapshot that rule response
+ * target, alert window, escalation target and attempt cap at intake.
+ * Existing leads keep their snapshot if the rule later changes.
  */
 export interface AgencyRecoveryRule {
   readonly id: string;
@@ -16,7 +18,56 @@ export interface AgencyRecoveryRule {
   readonly maxRecoveryAttempts: number;
   readonly quietHoursStart: string | null;
   readonly quietHoursEnd: string | null;
+  /** The one rule applied to new leads for this agency, if any. */
+  readonly isDefault: boolean;
   readonly createdAt: number;
+}
+
+/** The default rule for an agency, or null when none is marked. */
+export function defaultRecoveryRule(
+  rules: readonly AgencyRecoveryRule[],
+): AgencyRecoveryRule | null {
+  return rules.find((rule) => rule.isDefault) ?? null;
+}
+
+export interface IntakeRuleSnapshot {
+  readonly recoveryRuleName: string | null;
+  readonly slaMinutes: number;
+  readonly escalationTarget: string;
+  readonly alertBeforeMinutes: number;
+  readonly maxRecoveryAttempts: number | null;
+}
+
+/** Default early alert window for leads created without a default rule. */
+export const DEFAULT_ALERT_BEFORE_MINUTES = 3;
+
+/**
+ * Resolve the standard a new lead is created under. A default rule
+ * wins over the intake payload or lead source routing for the
+ * response target and escalation target, because the agency standard
+ * is the point of the rule. Without a default rule the intake values
+ * stand and the early alert keeps the product default window.
+ */
+export function intakeRuleSnapshot(
+  rule: AgencyRecoveryRule | null,
+  fallback: { readonly slaMinutes: number; readonly escalationTarget: string },
+): IntakeRuleSnapshot {
+  if (rule === null) {
+    return {
+      recoveryRuleName: null,
+      slaMinutes: fallback.slaMinutes,
+      escalationTarget: fallback.escalationTarget,
+      alertBeforeMinutes: DEFAULT_ALERT_BEFORE_MINUTES,
+      maxRecoveryAttempts: null,
+    };
+  }
+  return {
+    recoveryRuleName: rule.name,
+    slaMinutes: rule.slaMinutes,
+    escalationTarget: rule.escalationTarget,
+    alertBeforeMinutes: rule.alertBeforeMinutes,
+    maxRecoveryAttempts: rule.maxRecoveryAttempts,
+  };
 }
 
 export const RULE_LIMITS = {
@@ -93,6 +144,7 @@ export interface RecoveryRuleFormValues {
   readonly maxRecoveryAttempts: string;
   readonly quietHoursStart: string;
   readonly quietHoursEnd: string;
+  readonly isDefault: boolean;
 }
 
 export type RecoveryRuleFormResult =
@@ -106,6 +158,7 @@ export type RecoveryRuleFormResult =
         readonly maxRecoveryAttempts: number;
         readonly quietHoursStart: string | null;
         readonly quietHoursEnd: string | null;
+        readonly isDefault: boolean;
       };
     }
   | {
@@ -189,6 +242,7 @@ export function validateRecoveryRuleForm(
       maxRecoveryAttempts,
       quietHoursStart,
       quietHoursEnd,
+      isDefault: values.isDefault,
     },
   };
 }
@@ -209,6 +263,7 @@ function parseRule(value: unknown): AgencyRecoveryRule | null {
     maxRecoveryAttempts,
     quietHoursStart,
     quietHoursEnd,
+    isDefault,
     createdAt,
   } = value;
   if (
@@ -222,6 +277,7 @@ function parseRule(value: unknown): AgencyRecoveryRule | null {
     typeof maxRecoveryAttempts !== "number" ||
     (quietHoursStart !== null && typeof quietHoursStart !== "string") ||
     (quietHoursEnd !== null && typeof quietHoursEnd !== "string") ||
+    typeof isDefault !== "boolean" ||
     typeof createdAt !== "number" || !Number.isFinite(createdAt) || createdAt <= 0 ||
     recoveryRuleValuesError({
       slaMinutes,
@@ -243,6 +299,7 @@ function parseRule(value: unknown): AgencyRecoveryRule | null {
     maxRecoveryAttempts,
     quietHoursStart: quietHoursStart as string | null,
     quietHoursEnd: quietHoursEnd as string | null,
+    isDefault,
     createdAt,
   };
 }
@@ -269,9 +326,14 @@ export function applyCreatedRule(
   rules: readonly AgencyRecoveryRule[],
   created: AgencyRecoveryRule,
 ): AgencyRecoveryRule[] {
-  return [...rules.filter((rule) => rule.id !== created.id), created].sort((a, b) =>
-    a.name.localeCompare(b.name),
-  );
+  // A new default demotes the previous one in local state too, matching
+  // the server, so the panel never shows two defaults.
+  const kept = rules
+    .filter((rule) => rule.id !== created.id)
+    .map((rule) =>
+      created.isDefault && rule.isDefault ? { ...rule, isDefault: false } : rule,
+    );
+  return [...kept, created].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export function removeRule(

@@ -14,13 +14,25 @@ export function clientIdForName(clientName: string): string {
 }
 
 function activeLead(
-  partial: Omit<Lead, "demo" | "sequenceStep" | "agencyId" | "clientId"> & { sequenceStep?: number },
+  partial: Omit<
+    Lead,
+    | "demo"
+    | "sequenceStep"
+    | "agencyId"
+    | "clientId"
+    | "recoveryRuleName"
+    | "alertBeforeMinutes"
+    | "maxRecoveryAttempts"
+  > & { sequenceStep?: number },
 ): Lead {
   return {
     ...partial,
     agencyId: DEMO_AGENCY_ID,
     clientId: clientIdForName(partial.clientName),
     sequenceStep: partial.sequenceStep ?? 0,
+    recoveryRuleName: null,
+    alertBeforeMinutes: 3,
+    maxRecoveryAttempts: null,
     demo: true,
   };
 }

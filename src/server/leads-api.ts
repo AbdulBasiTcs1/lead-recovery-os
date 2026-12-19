@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { canTransitionLead, transitionLead } from "../domain/recovery";
+import { intakeRuleSnapshot } from "../domain/recovery-rules";
 import { clientIdForName } from "../domain/seed";
 import { canAccessLead, scopeLeadsToTenant } from "../domain/tenancy";
 import type { Lead, LeadStatus } from "../domain/types";
 import type { LeadRepository } from "./lead-repository";
+import type { RuleRepository } from "./rule-repository";
 import type { FixedWindowRateLimiter } from "./rate-limit";
 import { requireSession } from "./session";
 
@@ -235,6 +237,8 @@ export async function handleCreateLead(
     readonly nowMs?: number;
     readonly createId?: () => string;
     readonly rateLimiter?: FixedWindowRateLimiter;
+    /** Agency recovery rules. The default rule, if any, is snapshotted onto the lead. */
+    readonly rules?: RuleRepository;
   },
 ): Promise<LeadCreateApiResult> {
   const guard = requireSession(
@@ -286,6 +290,22 @@ export async function handleCreateLead(
   }
 
   const payload = parsed.data;
+  let snapshot;
+  try {
+    const defaultRule = input.rules ? await input.rules.getDefault(agencyId) : null;
+    snapshot = intakeRuleSnapshot(defaultRule, {
+      slaMinutes: payload.slaMinutes,
+      escalationTarget: payload.escalationTarget,
+    });
+  } catch {
+    // Fail closed rather than silently creating a lead under the
+    // wrong standard. The idempotency key makes a retry safe.
+    return createError(
+      503,
+      "rule_lookup_failed",
+      "The agency recovery rule could not be checked. Retry in a moment.",
+    );
+  }
   const lead: Lead = {
     id: input.createId?.() ?? crypto.randomUUID(),
     agencyId,
@@ -297,16 +317,19 @@ export async function handleCreateLead(
     sourceLabel: "Manual entry",
     channelLabel: "Manual",
     owner: payload.owner,
-    escalationTarget: payload.escalationTarget,
+    escalationTarget: snapshot.escalationTarget,
     status: "awaiting_response",
     receivedAt: nowMs,
-    deadlineAt: nowMs + payload.slaMinutes * 60_000,
-    alertedAt: nowMs,
+    deadlineAt: nowMs + snapshot.slaMinutes * 60_000,
+    alertedAt: null,
     escalatedAt: null,
     recoverySentAt: null,
     respondedAt: null,
     bookedAt: null,
     sequenceStep: 0,
+    recoveryRuleName: snapshot.recoveryRuleName,
+    alertBeforeMinutes: snapshot.alertBeforeMinutes,
+    maxRecoveryAttempts: snapshot.maxRecoveryAttempts,
     messageDraft: `Hi ${payload.leadName}, thanks for contacting ${payload.clientName}. We are reviewing your enquiry and will confirm the next step shortly.`,
     demo: false,
   };

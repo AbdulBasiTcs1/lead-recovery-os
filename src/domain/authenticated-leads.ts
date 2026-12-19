@@ -87,6 +87,24 @@ function parseLead(value: unknown): Lead | null {
   const recoverySentAt = readNullableNumber(value, "recoverySentAt");
   const respondedAt = readNullableNumber(value, "respondedAt");
   const bookedAt = readNullableNumber(value, "bookedAt");
+  const recoveryRuleName =
+    value.recoveryRuleName === null
+      ? null
+      : typeof value.recoveryRuleName === "string" &&
+          value.recoveryRuleName.length > 0 &&
+          value.recoveryRuleName.length <= 120
+        ? value.recoveryRuleName
+        : undefined;
+  const alertBeforeMinutes = readFiniteNumber(value, "alertBeforeMinutes");
+  const maxRecoveryAttempts =
+    value.maxRecoveryAttempts === null
+      ? null
+      : typeof value.maxRecoveryAttempts === "number" &&
+          Number.isInteger(value.maxRecoveryAttempts) &&
+          value.maxRecoveryAttempts >= 1 &&
+          value.maxRecoveryAttempts <= 10
+        ? value.maxRecoveryAttempts
+        : undefined;
 
   if (
     id === null ||
@@ -110,6 +128,12 @@ function parseLead(value: unknown): Lead | null {
     recoverySentAt === undefined ||
     respondedAt === undefined ||
     bookedAt === undefined ||
+    recoveryRuleName === undefined ||
+    alertBeforeMinutes === null ||
+    !Number.isInteger(alertBeforeMinutes) ||
+    alertBeforeMinutes < 0 ||
+    alertBeforeMinutes > 1439 ||
+    maxRecoveryAttempts === undefined ||
     typeof value.demo !== "boolean"
   ) {
     return null;
@@ -136,6 +160,9 @@ function parseLead(value: unknown): Lead | null {
     respondedAt,
     bookedAt,
     sequenceStep,
+    recoveryRuleName,
+    alertBeforeMinutes,
+    maxRecoveryAttempts,
     messageDraft,
     demo: value.demo,
   };

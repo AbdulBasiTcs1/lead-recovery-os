@@ -33,6 +33,9 @@ const baseLead: Lead = {
   respondedAt: null,
   bookedAt: null,
   sequenceStep: 0,
+  recoveryRuleName: null,
+  alertBeforeMinutes: 3,
+  maxRecoveryAttempts: null,
   messageDraft: "Hello Emma.",
   demo: true,
 };

@@ -292,6 +292,9 @@ export function CommandCenter() {
       respondedAt: null,
       bookedAt: null,
       sequenceStep: 0,
+      recoveryRuleName: null,
+      alertBeforeMinutes: 3,
+      maxRecoveryAttempts: null,
       messageDraft: `Hi ${template.leadName.split(" ")[0]}, thanks for contacting ${template.clientName}. We can confirm the next step today. Would a short call now work?`,
       demo: true,
     };

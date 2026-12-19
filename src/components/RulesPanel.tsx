@@ -22,13 +22,14 @@ const EMPTY_FORM: RecoveryRuleFormValues = {
   maxRecoveryAttempts: "3",
   quietHoursStart: "",
   quietHoursEnd: "",
+  isDefault: false,
 };
 
 /**
  * Agency recovery rules from GET /api/rules. Only an agency admin can
- * add or delete one; operators can read them. Saved rules state the
- * agency standard. Leads still use the target saved on each lead until
- * rules are applied at intake, and the copy says that plainly.
+ * add or delete one; operators can read them. One rule can be the
+ * default: new manual and webhook leads snapshot its target, alert
+ * window, escalation target and attempt cap at intake.
  */
 export function RulesPanel() {
   const [rules, setRules] = useState<readonly AgencyRecoveryRule[] | null>(null);
@@ -85,7 +86,11 @@ export function RulesPanel() {
       }
       setRules((current) => applyCreatedRule(current ?? [], created));
       setForm(EMPTY_FORM);
-      setMessage(`${created.name} saved for your agency.`);
+      setMessage(
+        created.isDefault
+          ? `${created.name} saved as the default rule. New leads will use it at intake.`
+          : `${created.name} saved for your agency.`,
+      );
     } catch {
       setMessage(recoveryRuleErrorMessage(0, null));
     } finally {
@@ -133,9 +138,10 @@ export function RulesPanel() {
       <p className="workspace-copy">
         The response standard your agency works to: how fast a lead must be answered, when to
         alert before the deadline, who receives the escalation, how many recovery attempts are
-        allowed, and optional quiet hours. Only an agency admin can add or delete a rule. Saved
-        rules state the standard; each lead still uses the target saved on that lead until rules
-        are applied at intake.
+        allowed, and optional quiet hours. Only an agency admin can add or delete a rule. Mark
+        one rule as the default and every new manual or webhook lead will snapshot its target,
+        alert window and escalation target at intake. Leads already in the queue keep the
+        standard they arrived under.
       </p>
       {rules !== null && rules.length === 0 ? (
         <p className="workspace-copy" style={{ marginTop: 16 }}>
@@ -147,6 +153,13 @@ export function RulesPanel() {
           {rules.map((rule) => (
             <article className="workspace-item" key={rule.id}>
               <h3>{rule.name}</h3>
+              {rule.isDefault ? (
+                <p>
+                  <span className="status-pill" data-tone="booked">
+                    Default for new leads
+                  </span>
+                </p>
+              ) : null}
               <p>
                 Respond within {rule.slaMinutes} minutes ·{" "}
                 {rule.alertBeforeMinutes > 0
@@ -206,6 +219,21 @@ export function RulesPanel() {
             </div>
           ))}
         </div>
+        <label className="rule-default-toggle" htmlFor="rule-isDefault">
+          <input
+            id="rule-isDefault"
+            name="isDefault"
+            type="checkbox"
+            checked={form.isDefault}
+            onChange={(event) =>
+              setForm((current) => ({ ...current, isDefault: event.target.checked }))
+            }
+          />
+          <span>
+            Use as the default rule for new leads. It replaces any current default and applies
+            at intake to manual and webhook leads.
+          </span>
+        </label>
         <button
           type="submit"
           className="manual-lead-submit"

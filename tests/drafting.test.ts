@@ -9,7 +9,7 @@ const lead: Lead = {
   channelLabel: "Email", owner: "Sara", escalationTarget: "Manager",
   status: "awaiting_response", receivedAt: 0, deadlineAt: 300000, alertedAt: null,
   escalatedAt: null, recoverySentAt: null, respondedAt: null, bookedAt: null,
-  sequenceStep: 0, messageDraft: "", demo: true,
+  sequenceStep: 0, recoveryRuleName: null, alertBeforeMinutes: 3, maxRecoveryAttempts: null, messageDraft: "", demo: true,
 };
 const template = DEMO_TEMPLATES[0]!;
 

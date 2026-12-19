@@ -36,6 +36,9 @@ function lead(id: string, agencyId: string, clientId: string): Lead {
     respondedAt: null,
     bookedAt: null,
     sequenceStep: 0,
+    recoveryRuleName: null,
+    alertBeforeMinutes: 3,
+    maxRecoveryAttempts: null,
     messageDraft: "",
     demo: true,
   };

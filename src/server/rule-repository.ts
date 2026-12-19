@@ -7,6 +7,8 @@ import type { AgencyRecoveryRule } from "../domain/recovery-rules";
  */
 export interface RuleRepository {
   list(agencyId: string): Promise<readonly AgencyRecoveryRule[]>;
+  /** The agency default rule applied at lead intake, or null. */
+  getDefault(agencyId: string): Promise<AgencyRecoveryRule | null>;
   /** Returns null when a rule with the same name exists in the agency. */
   create(rule: AgencyRecoveryRule): Promise<AgencyRecoveryRule | null>;
   /** Returns the deleted rule, or null when it is not in the agency. */
@@ -26,11 +28,27 @@ export class InMemoryRuleRepository implements RuleRepository {
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  async getDefault(agencyId: string): Promise<AgencyRecoveryRule | null> {
+    for (const rule of this.rules.values()) {
+      if (rule.agencyId === agencyId && rule.isDefault) return rule;
+    }
+    return null;
+  }
+
   async create(rule: AgencyRecoveryRule): Promise<AgencyRecoveryRule | null> {
     const wanted = rule.name.trim().toLowerCase();
     for (const existing of this.rules.values()) {
       if (existing.agencyId === rule.agencyId && existing.name.trim().toLowerCase() === wanted) {
         return null;
+      }
+    }
+    if (rule.isDefault) {
+      // One default per agency: demote the previous default in the
+      // same agency only. Other agencies keep their own default.
+      for (const [key, existing] of this.rules) {
+        if (existing.agencyId === rule.agencyId && existing.isDefault) {
+          this.rules.set(key, { ...existing, isDefault: false });
+        }
       }
     }
     this.rules.set(this.key(rule.agencyId, rule.id), rule);

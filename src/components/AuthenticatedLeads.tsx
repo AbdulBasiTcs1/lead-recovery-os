@@ -1018,6 +1018,9 @@ export function AuthenticatedLeads() {
                       Escalated to {lead.escalationTarget}
                     </span>
                   ) : null}{" "}
+                  {lead.recoveryRuleName ? (
+                    <span className="status-pill">Rule: {lead.recoveryRuleName}</span>
+                  ) : null}{" "}
                   {lead.demo ? <span className="status-pill">Demo</span> : null}
                 </p>
                 {availableLeadActions(lead).length > 0 ? (

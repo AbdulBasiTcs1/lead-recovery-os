@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { DEFAULT_SLA_MINUTES } from "../domain/recovery";
+import { intakeRuleSnapshot } from "../domain/recovery-rules";
 import { clientIdForName, DEMO_AGENCY_ID } from "../domain/seed";
 import type { Lead, LeadSource } from "../domain/types";
 import type { LeadRepository } from "./lead-repository";
@@ -10,6 +11,7 @@ import {
   type StoredLeadSource,
 } from "./lead-source-repository";
 import type { FixedWindowRateLimiter } from "./rate-limit";
+import type { RuleRepository } from "./rule-repository";
 
 const NO_CONTROL_CHARACTERS = /^[^\u0000-\u001f\u007f]*$/;
 
@@ -84,6 +86,12 @@ export interface WebhookRequestInput {
    * 401 as a wrong demo key.
    */
   readonly leadSources?: LeadSourceRepository | undefined;
+  /**
+   * Agency recovery rules. The default rule for the resolved agency,
+   * if any, is snapshotted onto the lead and wins over payload or
+   * lead source response target and escalation target.
+   */
+  readonly rules?: RuleRepository | undefined;
 }
 
 function errorResult(status: number, code: string, message: string, details?: unknown): WebhookResult {
@@ -283,6 +291,20 @@ export async function handleLeadWebhook(
   }
 
   const payload = parsed.data;
+  let snapshot;
+  try {
+    const defaultRule = input.rules ? await input.rules.getDefault(routing.agencyId) : null;
+    snapshot = intakeRuleSnapshot(defaultRule, {
+      slaMinutes: routing.slaMinutes,
+      escalationTarget: routing.escalationTarget,
+    });
+  } catch {
+    return errorResult(
+      503,
+      "rule_lookup_failed",
+      "The agency recovery rule could not be checked. Retry with the same Idempotency-Key.",
+    );
+  }
   const lead: Lead = {
     id: input.createId?.() ?? crypto.randomUUID(),
     agencyId: routing.agencyId,
@@ -294,16 +316,19 @@ export async function handleLeadWebhook(
     sourceLabel: payload.sourceLabel ?? source?.name ?? defaultSourceLabel(routing.source),
     channelLabel: payload.channelLabel ?? "Webhook",
     owner: routing.owner,
-    escalationTarget: routing.escalationTarget,
+    escalationTarget: snapshot.escalationTarget,
     status: "awaiting_response",
     receivedAt: now,
-    deadlineAt: now + routing.slaMinutes * 60_000,
-    alertedAt: now,
+    deadlineAt: now + snapshot.slaMinutes * 60_000,
+    alertedAt: null,
     escalatedAt: null,
     recoverySentAt: null,
     respondedAt: null,
     bookedAt: null,
     sequenceStep: 0,
+    recoveryRuleName: snapshot.recoveryRuleName,
+    alertBeforeMinutes: snapshot.alertBeforeMinutes,
+    maxRecoveryAttempts: snapshot.maxRecoveryAttempts,
     messageDraft:
       payload.messageDraft ??
       `Hi ${payload.leadName}, thanks for contacting ${routing.clientName}. We are reviewing your enquiry and will confirm the next step shortly.`,

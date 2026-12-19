@@ -68,6 +68,7 @@ describe("recovery rule values", () => {
         maxRecoveryAttempts: 3,
         quietHoursStart: "21:00",
         quietHoursEnd: "08:00",
+        isDefault: false,
         createdAt: NOW_MS,
       }),
     ).toBe("Quiet hours 21:00 to 08:00");
@@ -99,8 +100,10 @@ describe("recovery rule values", () => {
       maxRecoveryAttempts: "3",
       quietHoursStart: "",
       quietHoursEnd: "",
+      isDefault: true,
     });
     expect(ok.ok).toBe(true);
+    if (ok.ok) expect(ok.payload.isDefault).toBe(true);
     if (ok.ok) expect(ok.payload.quietHoursStart).toBeNull();
     const bad = validateRecoveryRuleForm({
       name: "",
@@ -110,6 +113,7 @@ describe("recovery rule values", () => {
       maxRecoveryAttempts: "3",
       quietHoursStart: "21:00",
       quietHoursEnd: "",
+      isDefault: false,
     });
     expect(bad.ok).toBe(false);
   });

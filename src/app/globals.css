@@ -1633,6 +1633,25 @@ html[data-theme="dark"] .client-initials {
   cursor: not-allowed;
 }
 
+.rule-default-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 18px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.rule-default-toggle input {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  flex: 0 0 auto;
+  accent-color: var(--text);
+}
+
 @media (max-width: 820px) {
   .manual-lead-grid {
     grid-template-columns: 1fr;

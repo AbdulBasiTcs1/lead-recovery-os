@@ -1,6 +1,5 @@
 import type { AuditEvent } from "../domain/audit";
 import {
-  AT_RISK_WINDOW_MS,
   escalateLead,
   escalationDecision,
   shouldStopSequence,
@@ -46,8 +45,12 @@ export async function runEscalationSweep(
 
     let current: Lead = lead;
 
+    // The alert window is the snapshot saved on the lead at intake.
+    // 0 means the agency rule asked for no early alert.
     const alertDue =
-      current.alertedAt === null && current.deadlineAt - now <= AT_RISK_WINDOW_MS;
+      current.alertedAt === null &&
+      current.alertBeforeMinutes > 0 &&
+      current.deadlineAt - now <= current.alertBeforeMinutes * 60_000;
     if (alertDue) {
       current = { ...current, alertedAt: now };
       alertedLeadIds.push(current.id);

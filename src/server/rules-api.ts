@@ -70,6 +70,7 @@ const createRuleSchema = z
     maxRecoveryAttempts: z.number().int().min(1).max(10),
     quietHoursStart: z.string().nullable(),
     quietHoursEnd: z.string().nullable(),
+    isDefault: z.boolean().default(false),
   })
   .strict()
   .refine((values) => recoveryRuleValuesError(values) === null, {
@@ -129,6 +130,7 @@ export async function handleCreateRule(
     maxRecoveryAttempts: parsed.data.maxRecoveryAttempts,
     quietHoursStart: parsed.data.quietHoursStart,
     quietHoursEnd: parsed.data.quietHoursEnd,
+    isDefault: parsed.data.isDefault,
     createdAt: nowMs,
   };
   const created = await repository.create(rule);
