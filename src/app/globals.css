@@ -1626,7 +1626,8 @@ html[data-theme="dark"] .client-initials {
   }
 }
 
-.sweep-panel {
+.sweep-panel,
+.proof-panel {
   margin-top: 24px;
   padding: 22px;
   border: 1px solid var(--hairline-soft);
@@ -1634,7 +1635,8 @@ html[data-theme="dark"] .client-initials {
   background: var(--surface-soft);
 }
 
-.sweep-panel h3 {
+.sweep-panel h3,
+.proof-panel h3 {
   margin: 0 0 6px;
   font-size: 18px;
   font-weight: 650;

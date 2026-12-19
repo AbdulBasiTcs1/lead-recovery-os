@@ -19,6 +19,11 @@ import {
 } from "../domain/authenticated-leads";
 import { parseApiErrorCode } from "../domain/login-form";
 import {
+  buildProofReport,
+  proofMedianLabel,
+  proofPercentLabel,
+} from "../domain/proof-report";
+import {
   parseQueuedAlertsBody,
   parseSweepRun,
   queuedAlertKindLabel,
@@ -228,6 +233,23 @@ export function AuthenticatedLeads() {
     };
   }, [fetchLeads, loadQueuedAlerts]);
 
+  const proofReport =
+    state.kind === "ready" && state.leads.length > 0
+      ? buildProofReport(state.leads, now)
+      : null;
+  const proofFacts: readonly (readonly [string, string])[] = proofReport
+    ? [
+        ["Leads", String(proofReport.total)],
+        ["Waiting", String(proofReport.waiting)],
+        ["Breached now", String(proofReport.breachedNow)],
+        ["Missed deadline", String(proofReport.missedDeadline)],
+        ["Replied", String(proofReport.replied)],
+        ["Booked", String(proofReport.booked)],
+        ["Escalated", String(proofReport.escalated)],
+        ["Lost", String(proofReport.lost)],
+      ]
+    : [];
+
   return (
     <section className="workspace-card" id="agency-leads" aria-labelledby="agency-leads-heading">
       <div className="workspace-head">
@@ -371,6 +393,78 @@ export function AuthenticatedLeads() {
                 ))}
               </ul>
             ) : null}
+          </div>
+        ) : null}
+        {state.kind === "ready" ? (
+          <div className="proof-panel" aria-labelledby="live-proof-heading">
+            <h3 id="live-proof-heading">Live proof report</h3>
+            <p className="workspace-copy">
+              Counted only from the leads in your queue above, never from demo sample data.
+              There is no date range filter yet, so this covers every lead currently stored for
+              your agency.
+            </p>
+            {state.leads.length === 0 ? (
+              <p className="workspace-copy" style={{ marginTop: 16 }}>
+                No leads yet, so there is nothing to prove. Add a lead or send a webhook lead
+                and the counts will appear here.
+              </p>
+            ) : (
+              <>
+                {proofReport ? (
+                  <>
+                    <dl className="workspace-facts">
+                      {proofFacts.map(([label, value]) => (
+                        <div key={label}>
+                          <dt>{label}</dt>
+                          <dd>{value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <p className="workspace-copy" style={{ marginTop: 16 }}>
+                      Median first response {proofMedianLabel(proofReport.medianResponseSeconds)}.
+                      Answered within target {proofReport.respondedWithinTarget} of{" "}
+                      {proofReport.responded} responses (
+                      {proofPercentLabel(proofReport.withinTargetPercent)}). Booked{" "}
+                      {proofReport.booked} of {proofReport.total} leads (
+                      {proofPercentLabel(proofReport.bookedPercent)}).
+                    </p>
+                    <div className="proof-table-wrap" style={{ marginTop: 16 }}>
+                      <table className="proof-table">
+                        <caption>Live proof by client location</caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">Client</th>
+                            <th scope="col">Leads</th>
+                            <th scope="col">Waiting</th>
+                            <th scope="col">Breached</th>
+                            <th scope="col">Replied</th>
+                            <th scope="col">Booked</th>
+                            <th scope="col">Lost</th>
+                            <th scope="col">Escalated</th>
+                            <th scope="col">Median response</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {proofReport.clients.map((row) => (
+                            <tr key={row.clientName}>
+                              <th scope="row">{row.clientName}</th>
+                              <td>{row.total}</td>
+                              <td>{row.waiting}</td>
+                              <td>{row.breachedNow}</td>
+                              <td>{row.replied}</td>
+                              <td>{row.booked}</td>
+                              <td>{row.lost}</td>
+                              <td>{row.escalated}</td>
+                              <td>{proofMedianLabel(row.medianResponseSeconds)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                ) : null}
+              </>
+            )}
           </div>
         ) : null}
         {actionMessage ? (
