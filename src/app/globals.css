@@ -1563,3 +1563,12 @@ html[data-theme="dark"] .client-initials {
     margin-top: 32px;
   }
 }
+
+.lead-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline-soft);
+}

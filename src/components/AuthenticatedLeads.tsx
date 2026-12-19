@@ -3,9 +3,14 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
+  applyUpdatedLead,
   authenticatedLeadStatusLabel,
   authenticatedLeadsState,
+  availableLeadActions,
+  leadActionErrorMessage,
+  parseUpdatedLead,
   type AuthenticatedLeadsState,
+  type LeadActionStatus,
 } from "../domain/authenticated-leads";
 import { parseApiErrorCode } from "../domain/login-form";
 
@@ -18,6 +23,8 @@ import { parseApiErrorCode } from "../domain/login-form";
 export function AuthenticatedLeads() {
   const [state, setState] = useState<AuthenticatedLeadsState>({ kind: "checking" });
   const [now, setNow] = useState(() => Date.now());
+  const [busyLeadId, setBusyLeadId] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
 
   const fetchLeads = useCallback(async (): Promise<AuthenticatedLeadsState> => {
     try {
@@ -38,6 +45,39 @@ export function AuthenticatedLeads() {
     setNow(Date.now());
     setState(next);
   }, [fetchLeads]);
+
+  const updateLeadStatus = useCallback(
+    async (leadId: string, leadName: string, status: LeadActionStatus) => {
+      setBusyLeadId(leadId);
+      setActionMessage(null);
+      try {
+        const response = await fetch(`/api/leads/${encodeURIComponent(leadId)}`, {
+          method: "PATCH",
+          headers: { accept: "application/json", "content-type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({ status }),
+        });
+        const body: unknown = await response.json().catch(() => null);
+        const updated = response.status === 200 ? parseUpdatedLead(body) : null;
+        if (updated === null) {
+          setActionMessage(leadActionErrorMessage(response.status, parseApiErrorCode(body)));
+          return;
+        }
+        setNow(Date.now());
+        setState((current) =>
+          current.kind === "ready"
+            ? { kind: "ready", leads: applyUpdatedLead(current.leads, updated) }
+            : current,
+        );
+        setActionMessage(`${leadName} marked ${status}.`);
+      } catch {
+        setActionMessage(leadActionErrorMessage(0, null));
+      } finally {
+        setBusyLeadId(null);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -100,6 +140,11 @@ export function AuthenticatedLeads() {
             No leads yet for your agency. New webhook leads will appear here, waiting leads first.
           </p>
         ) : null}
+        {actionMessage ? (
+          <p className="workspace-copy" style={{ marginTop: 24 }} role="status">
+            {actionMessage}
+          </p>
+        ) : null}
         {state.kind === "ready" && state.leads.length > 0 ? (
           <div className="workspace-grid" style={{ marginTop: 24 }}>
             {state.leads.map((lead) => (
@@ -133,6 +178,24 @@ export function AuthenticatedLeads() {
                   </span>{" "}
                   {lead.demo ? <span className="status-pill">Demo</span> : null}
                 </p>
+                {availableLeadActions(lead).length > 0 ? (
+                  <div className="lead-actions">
+                    {availableLeadActions(lead).map((action) => (
+                      <button
+                        key={action.status}
+                        type="button"
+                        className="text-action"
+                        disabled={busyLeadId === lead.id}
+                        aria-label={`${action.label} for ${lead.leadName}`}
+                        onClick={() =>
+                          void updateLeadStatus(lead.id, lead.leadName, action.status)
+                        }
+                      >
+                        {busyLeadId === lead.id ? "Saving" : action.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
               </article>
             ))}
           </div>

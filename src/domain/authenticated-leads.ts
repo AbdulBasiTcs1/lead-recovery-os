@@ -1,3 +1,4 @@
+import { canTransitionLead } from "./recovery";
 import type { Lead, LeadSource, LeadStatus } from "./types";
 
 /**
@@ -189,4 +190,68 @@ export function authenticatedLeadStatusLabel(lead: Lead, now: number): string {
   if (lead.status === "lost") return "Lost";
   if (lead.status === "opted_out") return "Opted out";
   return now >= lead.deadlineAt ? "Breached" : "Waiting";
+}
+
+/** Status actions an operator can take on a live lead from the queue. */
+export type LeadActionStatus = "replied" | "booked" | "lost";
+
+export interface LeadAction {
+  readonly status: LeadActionStatus;
+  readonly label: string;
+}
+
+const LEAD_ACTIONS: readonly LeadAction[] = [
+  { status: "replied", label: "Mark replied" },
+  { status: "booked", label: "Mark booked" },
+  { status: "lost", label: "Mark lost" },
+];
+
+/**
+ * Actions the domain transition guard would accept for this lead.
+ * Booked, lost and opted out leads get none, so the UI never offers
+ * a move the server would reject with 409.
+ */
+export function availableLeadActions(lead: Lead): readonly LeadAction[] {
+  return LEAD_ACTIONS.filter((action) => canTransitionLead(lead.status, action.status));
+}
+
+/** Parses a PATCH /api/leads/:id success body. Null for any other shape. */
+export function parseUpdatedLead(body: unknown): Lead | null {
+  if (!isRecord(body) || body.ok !== true) {
+    return null;
+  }
+  return parseLead(body.lead);
+}
+
+/** Replaces one lead with its server confirmed update and re-sorts. */
+export function applyUpdatedLead(
+  leads: readonly Lead[],
+  updated: Lead,
+): readonly Lead[] {
+  return sortAuthenticatedLeads(
+    leads.map((lead) => (lead.id === updated.id ? updated : lead)),
+  );
+}
+
+/** Plain copy for a failed lead action. Never blames demo data. */
+export function leadActionErrorMessage(status: number, errorCode: string | null): string {
+  if (status === 401 || errorCode === "authentication_required") {
+    return "Your session ended. Sign in again, then retry.";
+  }
+  if (status === 403 || errorCode === "permission_denied") {
+    return "Your role cannot update leads. Ask an agency admin for operator access.";
+  }
+  if (status === 404 || errorCode === "lead_not_found") {
+    return "That lead is no longer in your queue. Refresh to see the latest list.";
+  }
+  if (status === 409 || errorCode === "invalid_transition") {
+    return "That lead already moved on. Refresh to see its current status.";
+  }
+  if (status === 429 || errorCode === "rate_limited") {
+    return "Too many updates at once. Wait a moment, then retry.";
+  }
+  if (status === 503 || errorCode === "auth_not_configured") {
+    return "Sign in is not configured on this deployment yet, so leads cannot be updated.";
+  }
+  return "That update did not save. Check your connection, then retry.";
 }
